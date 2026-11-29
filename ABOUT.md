@@ -7,6 +7,11 @@ description: >-
 base_uri: user:repository/active/nano-community/ABOUT.md
 created_at: '2026-05-13T18:06:28.336Z'
 entity_id: 379b9ac6-c208-4305-8b0d-ce818474d761
+observations:
+  - >-
+    [gotcha] 2026-11-29 The MacBook's shared nano-community node_modules lacks
+    mini-css-extract-plugin, so a deploy build symlinked to it fails; a worktree sandbox-install
+    builds (only ed25519-blake2b fails, needing distutils).
 owner_identity_uri: user:identity/trashman.md
 public_read: false
 relations:
@@ -14,7 +19,7 @@ relations:
 tags:
   - user:tag/nano-community-project.md
   - user:tag/nano-cryptocurrency.md
-updated_at: '2026-05-13T18:06:28.336Z'
+updated_at: '2026-11-29T04:58:58.462Z'
 ---
 
 ## Purpose
