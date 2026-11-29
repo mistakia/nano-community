@@ -11,6 +11,10 @@ export const REPRESENTATIVE_TELEMETRY_SETTLE_MINUTES = 60
 // with the Alerts tab through common/representative-alert-rules.mjs.
 export const REPRESENTATIVE_CEMENTED_BEHIND_BLOCKS = 1000
 
+// A representative is offline once this many consecutive uptime samples
+// (5 minutes apart) show it offline, so a single missed sample emits nothing.
+export const REPRESENTATIVE_OFFLINE_CONFIRMATION_SAMPLE_COUNT = 2
+
 // Network observer thresholds. A principal representative whose last vote is
 // older than this is not voting.
 export const REPRESENTATIVE_NOT_VOTING_MINUTES = 5
@@ -88,6 +92,14 @@ export const NETWORK_EVENT_TYPES = {
   },
   representative_cemented_behind: {
     label: 'Cemented behind',
+    kind: NETWORK_EVENT_KINDS.condition,
+    severity: 'warning',
+    public: true,
+    network_event_id_keys: ['representative_account', 'began_at']
+  },
+  // From the uptime detector: no RPC node lists the representative online.
+  representative_offline: {
+    label: 'Offline',
     kind: NETWORK_EVENT_KINDS.condition,
     severity: 'warning',
     public: true,

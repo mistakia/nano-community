@@ -8,6 +8,7 @@ import {
   NETWORK_EVENT_TYPES,
   NETWORK_EVENT_KINDS,
   REPRESENTATIVE_NOT_VOTING_MINUTES,
+  REPRESENTATIVE_OFFLINE_CONFIRMATION_SAMPLE_COUNT,
   BLOCK_FORK_INDEX_RETENTION_MINUTES,
   PEER_SIGNATURE_INVALID_WINDOW_MINUTES,
   NETWORK_OBSERVER_MINIMUM_PEER_COUNT,
@@ -97,6 +98,18 @@ describe('network event types registry', () => {
     expect(BLOCK_FORK_INDEX_RETENTION_MINUTES).to.equal(60)
     expect(PEER_SIGNATURE_INVALID_WINDOW_MINUTES).to.equal(60)
     expect(NETWORK_OBSERVER_MINIMUM_PEER_COUNT).to.equal(20)
+  })
+
+  it('registers the public offline condition', () => {
+    const event_type = NETWORK_EVENT_TYPES.representative_offline
+    expect(event_type.kind).to.equal('condition')
+    expect(event_type.severity).to.equal('warning')
+    expect(PUBLIC_NETWORK_EVENT_TYPES).to.include('representative_offline')
+    expect(event_type.network_event_id_keys).to.deep.equal([
+      'representative_account',
+      'began_at'
+    ])
+    expect(REPRESENTATIVE_OFFLINE_CONFIRMATION_SAMPLE_COUNT).to.equal(2)
   })
 
   it('resolves severity from the registry unless one is given', () => {
