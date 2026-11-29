@@ -16,6 +16,65 @@ const logger = debug('import-uptime')
 const timestamp = Math.round(Date.now() / 1000)
 const now = dayjs()
 
+// A sample is degraded, and skipped, when it looks like a failure of our RPC
+// sources rather than of the network: few representatives online AND few
+// sources answering. A real mass outage still has the sources answering, so
+// it is recorded at once. Skipped samples are never stored, so a failure
+// cannot shrink the recent set it is judged against.
+export const UPTIME_DEGRADED_ONLINE_SHARE = 0.5
+export const UPTIME_DEGRADED_SOURCE_SHARE = 0.5
+// The recent set must reach back past the longest import outage (about 4
+// hours in production), because restarting nodes answer partially right after
+// one.
+export const UPTIME_RECENT_ONLINE_HOURS = 24
+
+// Unions the representatives the RPC sources list online. A source answered
+// only when it listed at least one representative: a restarting node answers
+// with an empty set.
+export const summarize_representatives_online_responses = ({ responses }) => {
+  const online_accounts = new Set()
+  let answered_source_count = 0
+  for (const response of responses) {
+    const value = response.status === 'fulfilled' ? response.value : null
+    if (!value || value.error || !value.representatives) continue
+    const accounts = Array.isArray(value.representatives)
+      ? value.representatives
+      : Object.keys(value.representatives)
+    if (!accounts.length) continue
+    answered_source_count += 1
+    for (const account of accounts) online_accounts.add(account)
+  }
+  return { online_accounts: [...online_accounts], answered_source_count }
+}
+
+export const is_uptime_sample_degraded = ({
+  online_count,
+  answered_source_count,
+  source_count,
+  recent_online_count
+}) => {
+  if (online_count === 0) return true
+  // No history yet (a fresh install): only the empty sample is refused.
+  if (recent_online_count === 0) return false
+  return (
+    online_count < recent_online_count * UPTIME_DEGRADED_ONLINE_SHARE &&
+    answered_source_count < source_count * UPTIME_DEGRADED_SOURCE_SHARE
+  )
+}
+
+const count_recent_online_representatives = async () => {
+  const row = await db('representatives_uptime')
+    .countDistinct('account as recent_online_count')
+    .where({ online: 1 })
+    .where(
+      'observed_at',
+      '>',
+      dayjs().subtract(UPTIME_RECENT_ONLINE_HOURS, 'hour').toDate()
+    )
+    .first()
+  return Number(row.recent_online_count)
+}
+
 const importUptime = async () => {
   // get representatives online from multiple nodes
   const requests = config.rpcAddresses.map((url) =>
@@ -23,26 +82,29 @@ const importUptime = async () => {
   )
   const responses = await Promise.allSettled(requests)
 
-  // deduplicate representatives
-  const results = {}
-  for (const res of responses) {
-    if (res.value && !res.value.error) {
-      if (Array.isArray(res.value.representatives)) {
-        for (const rep of res.value.representatives) {
-          results[rep] = true
-        }
-      } else {
-        for (const rep in res.value.representatives) {
-          results[rep] = true
-        }
-      }
-    }
+  const { online_accounts, answered_source_count } =
+    summarize_representatives_online_responses({ responses })
+  const recent_online_count = online_accounts.length
+    ? await count_recent_online_representatives()
+    : 0
+  const sample = {
+    online_count: online_accounts.length,
+    answered_source_count,
+    source_count: config.rpcAddresses.length,
+    recent_online_count
+  }
+  if (is_uptime_sample_degraded(sample)) {
+    throw new Error(
+      `degraded uptime sample skipped: ${sample.online_count} online of ${sample.recent_online_count} recently online, ${sample.answered_source_count} of ${sample.source_count} sources answered`
+    )
   }
 
-  logger(`found ${Object.values(results).length} online reps`)
+  logger(
+    `found ${online_accounts.length} online reps from ${answered_source_count} of ${config.rpcAddresses.length} sources`
+  )
 
   const accountInserts = []
-  for (const rep in results) {
+  for (const rep of online_accounts) {
     accountInserts.push({
       account: rep,
       representative: true,
