@@ -40,6 +40,8 @@ docker stop nano-test-pg
 
 Keep `--rm` and `--tmpfs`. The image declares a data VOLUME, so a container started without them leaves an anonymous volume behind every time it is removed and re-created.
 
+The base-storage session container has no docker. From there, start the same container on the MacBook (`ssh macbook 'bash -lc "docker run ..."'`), forward its port with `ssh -f -N -L 127.0.0.1:<port>:127.0.0.1:<port> macbook`, and set `NANO_TEST_PG_PORT` to it.
+
 ## Deploy
 
 1. Confirm CI (Test and CodeQL) is green on the head commit.
