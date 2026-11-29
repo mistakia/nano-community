@@ -98,6 +98,9 @@ export function MenuSections() {
           <NavLink to='/getting-started-devs/protocol-reference'>
             Protocol
           </NavLink>
+          <NavLink to='/getting-started-devs/network-events-api'>
+            Network Events API
+          </NavLink>
           {/* <NavLink to='/getting-started-devs/integrations'>Integrations</NavLink> */}
           <NavLink to='/getting-started-devs/developer-discussions'>
             Developer Discussions
