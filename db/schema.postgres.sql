@@ -661,13 +661,18 @@ ALTER TABLE public.network_events
 
 CREATE TABLE IF NOT EXISTS public.network_event_coverage (
   network_event_coverage_sequence bigint PRIMARY KEY,
-  producer          text NOT NULL
-    CHECK (producer IN ('telemetry_detector', 'network_observer')),
+  producer          text NOT NULL,
   coverage_began_at timestamptz NOT NULL,
   coverage_ended_at timestamptz NOT NULL,
   recorded_at       timestamptz NOT NULL DEFAULT now(),
   CHECK (coverage_ended_at >= coverage_began_at)
 );
+-- The one list of producers. Drop-and-add converges an existing table when a
+-- producer is added.
+ALTER TABLE public.network_event_coverage
+  DROP CONSTRAINT IF EXISTS network_event_coverage_producer_check,
+  ADD CONSTRAINT network_event_coverage_producer_check
+    CHECK (producer IN ('telemetry_detector', 'network_observer', 'uptime_detector'));
 
 LOCK TABLE public.network_events, public.network_event_coverage IN EXCLUSIVE MODE;
 DROP TRIGGER IF EXISTS assign_network_event_sequence ON public.network_events;

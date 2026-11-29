@@ -42,8 +42,10 @@ JOB_PROJECT=nano-community
 */5 * * * * NODE_ENV=production /root/.local/share/fleet-node/bin/node /root/nano-community/source/scripts/import-accounts-meta.mjs >> /var/log/nano-community/import-accounts-meta.log 2>&1
 
 ## network events
-## The detector runs 2 minutes after each telemetry import; see CLAUDE.md Network Events.
+## The telemetry detector runs 2 minutes after each telemetry import, and the
+## uptime detector 3 minutes after each uptime import; see CLAUDE.md Network Events.
 2-59/5 * * * * NODE_ENV=production /root/.local/share/fleet-node/bin/node /root/nano-community/source/scripts/detect-telemetry-network-events.mjs >> /var/log/nano-community/detect-telemetry-network-events.log 2>&1
+3-59/5 * * * * NODE_ENV=production /root/.local/share/fleet-node/bin/node /root/nano-community/source/scripts/detect-uptime-network-events.mjs >> /var/log/nano-community/detect-uptime-network-events.log 2>&1
 25 * * * * NODE_ENV=production /root/.local/share/fleet-node/bin/node /root/nano-community/source/scripts/probe-representative-rpc.mjs >> /var/log/nano-community/probe-representative-rpc.log 2>&1
 
 ## Backups are storage-initiated post-2026-05-19: storage runs
