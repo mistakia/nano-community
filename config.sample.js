@@ -3,8 +3,6 @@ module.exports = {
 
   port: 8085, // api port
 
-  github_access_token: '',
-
   // jwt token config
   jwt: {
     secret: 'xxxxx',

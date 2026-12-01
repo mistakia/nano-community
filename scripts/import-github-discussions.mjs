@@ -5,15 +5,14 @@ import { hideBin } from 'yargs/helpers'
 import { graphql } from '@octokit/graphql'
 
 import { isMain } from '#common'
-import config from '#config'
 import db from '#db'
 import report_job from '#libs-server/report-job.mjs'
+import mint_github_installation_token from '#libs-server/mint-github-installation-token.mjs'
 
-const { github_access_token } = config
 const argv = yargs(hideBin(process.argv)).argv
 const log = debug('import-github-discussions')
 
-const getDiscussions = async ({ repo, query }) => {
+const getDiscussions = async ({ repo, query, token }) => {
   const paths = repo.split('/')
   const name = paths[1]
   const owner = paths[0]
@@ -68,7 +67,7 @@ const getDiscussions = async ({ repo, query }) => {
     `,
     {
       headers: {
-        authorization: `token ${github_access_token}`
+        authorization: `token ${token}`
       }
     }
   )
@@ -159,12 +158,14 @@ const importGithubDiscussions = async ({ repo, all = false }) => {
     log(`importing discussions updated since: ${lastUpdated}`)
   }
 
+  const { token } = await mint_github_installation_token()
+
   let result = {}
   do {
     const query = result.endCursor
       ? `after: "${result.endCursor}"`
       : 'last: 100'
-    result = await getDiscussions({ repo, query })
+    result = await getDiscussions({ repo, query, token })
 
     const { discussions } = result
     await saveDiscussions({ items: discussions, repo })

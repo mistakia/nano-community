@@ -3,8 +3,6 @@ module.exports = {
 
   port: Number(process.env.NANO_TEST_API_PORT || 8085),
 
-  github_access_token: '',
-
   jwt: {
     secret: 'xxxxx',
     algorithms: ['HS256'],
