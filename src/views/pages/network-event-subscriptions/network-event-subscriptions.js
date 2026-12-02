@@ -98,6 +98,8 @@ const CheckInbox = ({ created, contact_email_address, on_address_change }) => {
   const [is_editing, set_is_editing] = useState(false)
   const [address, set_address] = useState(contact_email_address)
   const [message, set_message] = useState(null)
+  const [turnstile_token, set_turnstile_token] = useState(null)
+  const [turnstile_reset_key, set_turnstile_reset_key] = useState(0)
 
   const save_address = async () => {
     set_message(null)
@@ -106,13 +108,15 @@ const CheckInbox = ({ created, contact_email_address, on_address_change }) => {
         network_event_subscription_id:
           subscription.network_event_subscription_id,
         token: created.management_token,
-        changes: { contact_email_address: address.trim() }
+        changes: { contact_email_address: address.trim(), turnstile_token }
       })
       on_address_change(address.trim())
       set_sent_at(Date.now())
       set_is_editing(false)
     } catch (error) {
       set_message(error.message)
+    } finally {
+      set_turnstile_reset_key((key) => key + 1)
     }
   }
 
@@ -146,10 +150,17 @@ const CheckInbox = ({ created, contact_email_address, on_address_change }) => {
               value={address}
               onChange={(event) => set_address(event.target.value)}
             />
-            <Button variant='outlined' onClick={save_address}>
+            <Button
+              variant='outlined'
+              disabled={!turnstile_token}
+              onClick={save_address}>
               Save and send
             </Button>
             <Button onClick={() => set_is_editing(false)}>Cancel</Button>
+            <Turnstile
+              on_token={set_turnstile_token}
+              reset_key={turnstile_reset_key}
+            />
           </div>
         ) : (
           <div className='event-subscription__helper'>
@@ -294,7 +305,7 @@ const SubscriptionForm = ({ on_created }) => {
   const [filters, set_filters] = useState(() => {
     const query = new URLSearchParams(location.search)
     return {
-      is_all_representatives: false,
+      is_all_representatives: query.get('representatives') === 'all',
       representatives: initial_accounts(query).map((account) => ({
         account,
         alias: null
@@ -390,6 +401,9 @@ const SubscriptionForm = ({ on_created }) => {
         account needed: your email is your key. Every alert email carries a link
         to change or stop it.
       </p>
+      {new URLSearchParams(location.search).get('deleted') && (
+        <div className='event-subscription__notice'>The alert was deleted.</div>
+      )}
       <div className='event-subscription__notice'>
         Already have alerts?{' '}
         <Link to='/network-events/subscriptions/find'>

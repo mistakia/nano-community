@@ -1,4 +1,4 @@
-/* global window */
+/* global window, navigator */
 import React, { useEffect, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
 import { Link, useNavigate } from 'react-router-dom'
@@ -14,6 +14,7 @@ import {
   ResendConfirmation,
   SecretValue,
   SubscriptionFilters,
+  Turnstile,
   WebhookTest,
   describe_representatives,
   describe_types,
@@ -22,6 +23,7 @@ import {
   with_aliases
 } from '@components/network-event-subscription'
 import {
+  are_subscriptions_open,
   add_destination,
   confirm_email,
   delete_subscription,
@@ -40,6 +42,7 @@ import {
   EMAIL_CADENCES,
   MAX_WEBHOOK_DESTINATIONS_PER_SUBSCRIPTION,
   SUBSCRIPTION_STATUSES,
+  CONFIRMATION_EXPIRY_HOURS,
   TIMED_PAUSE_HOURS,
   WEBHOOK_DISABLE_AFTER_FAILURE_DAYS,
   WEBHOOK_SECRET_ROTATION_OVERLAP_HOURS,
@@ -48,6 +51,9 @@ import {
 
 const PAUSE_ACTION = 'pause-24h'
 const FIND_PATH = '/network-events/subscriptions/find'
+// Where the page goes once the alert no longer exists.
+const DELETED_PATH = '/network-events/subscriptions/new?deleted=1'
+const CONFIRMATION_EXPIRY_MS = CONFIRMATION_EXPIRY_HOURS * 60 * 60 * 1000
 
 const format_time = (value) =>
   value ? dayjs(value).format('YYYY-MM-DD HH:mm') : ''
@@ -75,21 +81,60 @@ const status_dot_class = (status) => {
 }
 
 // The fragment carries the id and token, so it never reaches a server log.
-// Once read, the one-time parts (confirmation, action) are dropped from the
-// address bar, so a reload or a bookmark does not repeat them.
-const read_fragment = () => {
-  if (typeof window === 'undefined') return {}
-  const fragment = parse_manage_fragment(window.location.hash)
-  if (fragment.subscription && fragment.token) {
-    const kept = new URLSearchParams({
-      subscription: fragment.subscription,
-      token: fragment.token
-    })
-    window.history.replaceState(null, '', `${window.location.pathname}#${kept}`)
-  } else if (fragment.unsubscribe) {
-    window.history.replaceState(null, '', window.location.pathname)
-  }
-  return fragment
+const read_fragment = () =>
+  typeof window === 'undefined'
+    ? {}
+    : parse_manage_fragment(window.location.hash)
+
+// Once read, the one-time parts (confirmation, action, unsubscribe) leave the
+// address bar through the router, so neither a reload, a bookmark nor the
+// router state in the store keeps them.
+const kept_fragment = (fragment) =>
+  fragment.subscription && fragment.token
+    ? `#${new URLSearchParams({
+        subscription: fragment.subscription,
+        token: fragment.token
+      })}`
+    : ''
+
+const ConfirmAddress = ({ confirmation_token }) => {
+  const [state, set_state] = useState('working')
+  const has_started = useRef(false)
+  useEffect(() => {
+    if (has_started.current) return
+    has_started.current = true
+    confirm_email({ confirmation_token })
+      .then(() => set_state('done'))
+      .catch((error) =>
+        set_state(
+          error.status === 404
+            ? 'This confirmation link has expired or was already used.'
+            : error.message
+        )
+      )
+  }, [])
+  return (
+    <>
+      <h1>Confirm your address</h1>
+      {state === 'working' && (
+        <p className='event-subscription__helper'>Confirming…</p>
+      )}
+      {state === 'done' && (
+        <p className='event-subscription__lede'>
+          Confirmed. Alerts for this subscription now go to this address. Its
+          manage link is in the subscription’s earlier emails, or{' '}
+          <Link to={FIND_PATH}>email yourself new manage links</Link>.
+        </p>
+      )}
+      {!['working', 'done'].includes(state) && (
+        <div className='event-subscription__notice error'>{state}</div>
+      )}
+    </>
+  )
+}
+
+ConfirmAddress.propTypes = {
+  confirmation_token: PropTypes.string.isRequired
 }
 
 const Unsubscribe = ({ unsubscribe_token }) => {
@@ -137,9 +182,14 @@ Unsubscribe.propTypes = {
   unsubscribe_token: PropTypes.string.isRequired
 }
 
-const LinkProblem = ({ text }) => (
+const LinkProblem = ({ text, confirmation }) => (
   <>
     <h1>Your alert</h1>
+    {confirmation === 'confirmed' && (
+      <div className='event-subscription__notice'>
+        Confirmed. Alerts start with the next matching event.
+      </div>
+    )}
     <div className='event-subscription__notice error'>{text}</div>
     <p className='event-subscription__helper'>
       Manage links are replaced when you ask for new ones.{' '}
@@ -149,10 +199,12 @@ const LinkProblem = ({ text }) => (
 )
 
 LinkProblem.propTypes = {
-  text: PropTypes.string.isRequired
+  text: PropTypes.string.isRequired,
+  confirmation: PropTypes.string
 }
 
 const Destination = ({ destination, auth, subscription, on_changed }) => {
+  const navigate = useNavigate()
   const [problem, set_problem] = useState(null)
   const [is_rotating, set_is_rotating] = useState(false)
   const [rotation, set_rotation] = useState(null)
@@ -278,7 +330,19 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
             <Button
               size='small'
               color='error'
-              onClick={() => run(() => remove_destination(ids))}>
+              onClick={async () => {
+                set_problem(null)
+                try {
+                  const result = await remove_destination(ids)
+                  if (result?.is_subscription_deleted) {
+                    navigate(DELETED_PATH, { replace: true })
+                  } else {
+                    await on_changed()
+                  }
+                } catch (error) {
+                  set_problem(error.message)
+                }
+              }}>
               Remove
             </Button>
             <Button size='small' onClick={() => set_is_removing(false)}>
@@ -439,6 +503,8 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
   const [filters, set_filters] = useState(null)
   const [is_editing_email, set_is_editing_email] = useState(false)
   const [email_address, set_email_address] = useState('')
+  const [turnstile_token, set_turnstile_token] = useState(null)
+  const [turnstile_reset_key, set_turnstile_reset_key] = useState(0)
   const [problem, set_problem] = useState(null)
   const saved_filters = {
     is_all_representatives: subscription.representative_accounts === null,
@@ -541,14 +607,24 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
           />
           <Button
             variant='outlined'
-            onClick={() =>
-              save({ contact_email_address: email_address.trim() }, () =>
-                set_is_editing_email(false)
+            disabled={!turnstile_token}
+            onClick={async () => {
+              await save(
+                {
+                  contact_email_address: email_address.trim(),
+                  turnstile_token
+                },
+                () => set_is_editing_email(false)
               )
-            }>
+              set_turnstile_reset_key((key) => key + 1)
+            }}>
             Save and confirm
           </Button>
           <Button onClick={() => set_is_editing_email(false)}>Cancel</Button>
+          <Turnstile
+            on_token={set_turnstile_token}
+            reset_key={turnstile_reset_key}
+          />
           <div className='event-subscription__helper'>
             We send a confirmation link to the new address. Alerts keep going to
             the current one until you click it.
@@ -728,13 +804,15 @@ const ManageSubscription = ({ fragment }) => {
     set_problem(null)
     try {
       await delete_subscription(auth)
-      navigate('/network-events/subscriptions/new', { replace: true })
+      navigate(DELETED_PATH, { replace: true })
     } catch (error) {
       set_problem(error.message)
     }
   }
 
-  if (load_problem) return <LinkProblem text={load_problem} />
+  if (load_problem) {
+    return <LinkProblem text={load_problem} confirmation={confirmation} />
+  }
   if (!subscription) {
     return (
       <>
@@ -744,6 +822,11 @@ const ManageSubscription = ({ fragment }) => {
     )
   }
 
+  // The last confirmation went out when its link's 24 hours began.
+  const confirmation_sent_at = subscription.confirmation_expires_at
+    ? new Date(subscription.confirmation_expires_at).getTime() -
+      CONFIRMATION_EXPIRY_MS
+    : undefined
   const status = subscription.subscription_status
   const is_pending = status === SUBSCRIPTION_STATUSES.pending_confirmation
   const owner = subscription.owner_account || subscription.contact_email_address
@@ -803,10 +886,13 @@ const ManageSubscription = ({ fragment }) => {
           {subscription.confirmation_expires_at &&
             `. It expires ${format_time(subscription.confirmation_expires_at)}`}
           .
-          <ResendConfirmation
-            network_event_subscription_id={auth.network_event_subscription_id}
-            token={auth.token}
-          />
+          {are_subscriptions_open && (
+            <ResendConfirmation
+              network_event_subscription_id={auth.network_event_subscription_id}
+              token={auth.token}
+              sent_at={confirmation_sent_at}
+            />
+          )}
         </div>
       )}
       {!is_pending && subscription.pending_contact_email_address && (
@@ -814,10 +900,20 @@ const ManageSubscription = ({ fragment }) => {
           Waiting for you to confirm{' '}
           <strong>{subscription.pending_contact_email_address}</strong>. Emails
           keep going to {subscription.contact_email_address} until then.
-          <ResendConfirmation
-            network_event_subscription_id={auth.network_event_subscription_id}
-            token={auth.token}
-          />
+          {are_subscriptions_open && (
+            <ResendConfirmation
+              network_event_subscription_id={auth.network_event_subscription_id}
+              token={auth.token}
+              sent_at={confirmation_sent_at}
+            />
+          )}
+        </div>
+      )}
+      {is_asking_pause && status !== SUBSCRIPTION_STATUSES.active && (
+        <div className='event-subscription__notice warning'>
+          {is_pending
+            ? 'Confirm the subscription first; there is nothing to pause yet.'
+            : 'This alert is already paused.'}
         </div>
       )}
       {is_asking_pause && status === SUBSCRIPTION_STATUSES.active && (
@@ -904,11 +1000,27 @@ ManageSubscription.propTypes = {
 }
 
 export default function NetworkEventSubscriptionsManagePage() {
+  const navigate = useNavigate()
   const [fragment] = useState(read_fragment)
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.location.hash) return
+    navigate(`${window.location.pathname}${kept_fragment(fragment)}`, {
+      replace: true
+    })
+  }, [])
+
   let content
-  if (fragment.subscription && fragment.token) {
+  if (
+    typeof navigator !== 'undefined' &&
+    /reactsnap/i.test(navigator.userAgent || '')
+  ) {
+    // A prerendered copy must not bake in a link error for real visitors.
+    content = <p className='event-subscription__helper'>Loading…</p>
+  } else if (fragment.subscription && fragment.token) {
     content = <ManageSubscription fragment={fragment} />
+  } else if (fragment.confirmation) {
+    content = <ConfirmAddress confirmation_token={fragment.confirmation} />
   } else if (fragment.unsubscribe) {
     content = <Unsubscribe unsubscribe_token={fragment.unsubscribe} />
   } else {

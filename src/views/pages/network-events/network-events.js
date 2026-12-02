@@ -185,7 +185,8 @@ export default function NetworkEventsPage({
               to={subscription_form_path({
                 network_event_type,
                 severity,
-                representative_account
+                representative_account,
+                representatives: representative_account ? '' : 'all'
               })}
               startIcon={<NotificationsNoneIcon />}>
               Get alerts

@@ -46,8 +46,9 @@ export const WebhookPayloadPreview = () => (
     </div>
     <pre className='event-subscription__code'>{SAMPLE_ENVELOPE}</pre>
     <div className='event-subscription__helper'>
-      A failed delivery is retried for 24 hours. A webhook failing for 3 days is
-      disabled, and your email gets a notice. The manage page re-enables it.
+      A failed delivery is retried 7 times over about 2 days (1 minute, 5
+      minutes, 30 minutes, 2, 6, 12 and 24 hours). A webhook failing for 3 days
+      is disabled, and your email gets a notice. The manage page re-enables it.
     </div>
   </>
 )
