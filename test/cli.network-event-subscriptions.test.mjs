@@ -6,6 +6,7 @@ import server from '#api/server.mjs'
 import config from '#config'
 import db from '#db'
 import { mochaGlobalSetup } from './global.mjs'
+import { read_management_token } from '../cli/index.mjs'
 import { create_test_key } from './utils/sign-community-request.mjs'
 import { reset_network_event_subscriptions } from './utils/network-event-subscription-fixtures.mjs'
 
@@ -132,5 +133,17 @@ describe('CLI subscriptions commands', function () {
     expect(code).to.equal(1)
     expect(stderr).to.include('must be a UUID')
     expect(stdout + stderr).to.not.include('Private key')
+  })
+})
+
+describe('CLI management token input', () => {
+  it('reads the token from a manage link, its fragment or the bare token', () => {
+    // base-secret-scan: declared-fixture
+    const link =
+      'https://nano.community/network-events/subscriptions/manage#subscription=0b6f3c1e-5d2a-4f7b-9c8e-1a2b3c4d5e6f&token=abc_DEF-123'
+    expect(read_management_token(link)).to.equal('abc_DEF-123')
+    expect(read_management_token(link.split('#')[1])).to.equal('abc_DEF-123')
+    expect(read_management_token(' abc_DEF-123 ')).to.equal('abc_DEF-123')
+    expect(read_management_token('')).to.equal('')
   })
 })

@@ -14,6 +14,7 @@ export const OTHER_ACCOUNT = `nano_3${'3'.repeat(59)}`
 export const reset_network_event_subscriptions = async () => {
   await knex('network_event_subscriptions').del()
   await knex('network_event_account_emails').del()
+  await knex('network_event_rejected_email_addresses').del()
   await knex('accepted_community_request_digests').del()
   await knex('network_events').del()
   await knex('network_event_coverage').del()

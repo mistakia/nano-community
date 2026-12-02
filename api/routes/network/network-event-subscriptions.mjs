@@ -62,7 +62,9 @@ const RECENT_DELIVERY_LIMIT = 20
 const ESTIMATE_CACHE_SECONDS = 5 * 60
 const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// No display names, lists or quoting: one bare address, so each mailbox has
+// one hash for the per-address caps.
+const EMAIL_RE = /^[^\s@<>",;()]+@[^\s@<>",;()]+\.[^\s@<>",;()]+$/
 const MAX_EMAIL_LENGTH = 254
 const MAX_WEBHOOK_URL_LENGTH = 2048
 
@@ -262,12 +264,21 @@ const new_confirmation_columns = (now) => {
 
 // Rate records and account emails
 
+// Every cap counts rows and then inserts, so each check first takes a
+// transaction advisory lock on its key: concurrent requests for one key queue
+// instead of all seeing a count under the cap. Callers run inside a
+// transaction and take the locks in one order (visitor, owner, contact
+// address, email allowance), so they never deadlock.
+const lock_cap_key = (trx, scope, key) =>
+  trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`${scope}:${key}`])
+
 // Refuses when the address already had its account emails for the day.
 export const ensure_account_email_allowance = async ({
   db,
   email_address_hash,
   now
 }) => {
+  await lock_cap_key(db, 'account_email', email_address_hash)
   const { sent_count } = await db('network_event_account_emails')
     .where({ email_address_hash })
     .where('created_at', '>', new Date(now.getTime() - DAY_MS))
@@ -458,11 +469,32 @@ export const create_subscription = async ({
   }
 }
 
+const ensure_visitor_capacity = async ({
+  trx,
+  created_by_visitor_hash,
+  now
+}) => {
+  await lock_cap_key(trx, 'visitor', created_by_visitor_hash)
+  const { visitor_count } = await trx('network_event_subscriptions')
+    .where({ created_by_visitor_hash })
+    .where('created_at', '>', new Date(now.getTime() - DAY_MS))
+    .count('* as visitor_count')
+    .first()
+  if (Number(visitor_count) >= MAX_SUBSCRIPTIONS_PER_VISITOR_PER_DAY) {
+    refuse(429, 'too many subscriptions created today; try again tomorrow')
+  }
+}
+
 export const ensure_contact_email_capacity = async ({
   db,
   contact_email_address,
   now
 }) => {
+  await lock_cap_key(
+    db,
+    'contact_email',
+    hash_email_address(contact_email_address)
+  )
   const { subscription_count } = await db('network_event_subscriptions')
     .where({ contact_email_address })
     .count('* as subscription_count')
@@ -600,41 +632,105 @@ export const receive_email_events = handle(async (req, res) => {
 
   const now = new Date()
   const is_applied = await db.transaction(async (trx) => {
-    const batch = await trx('network_event_email_batches')
-      .where({ resend_email_id })
-      .first('network_event_subscription_destination_id')
-    let destination_ids = batch
-      ? [batch.network_event_subscription_destination_id]
-      : []
-    if (!batch) {
-      const account_email = await trx('network_event_account_emails')
-        .where({ resend_email_id })
-        .whereNotNull('network_event_subscription_id')
-        .first('network_event_subscription_id')
-      if (account_email) {
-        const rows = await trx('network_event_subscription_destinations')
-          .where({
-            network_event_subscription_id:
-              account_email.network_event_subscription_id,
-            delivery_channel: DELIVERY_CHANNELS.email
-          })
-          .select('network_event_subscription_destination_id')
-        destination_ids = rows.map(
-          (row) => row.network_event_subscription_destination_id
+    // The rejected address: an alert batch went to its subscription's
+    // contact address; an account email row holds its recipient's hash.
+    let email_address_hash = null
+    let subscription = null
+    const batch = await trx('network_event_email_batches as batch')
+      .join(
+        'network_event_subscription_destinations as destination',
+        'destination.network_event_subscription_destination_id',
+        'batch.network_event_subscription_destination_id'
+      )
+      .where({ 'batch.resend_email_id': resend_email_id })
+      .first('destination.network_event_subscription_id')
+    const account_email = batch
+      ? null
+      : await trx('network_event_account_emails')
+          .where({ resend_email_id })
+          .first('email_address_hash', 'network_event_subscription_id')
+    const network_event_subscription_id =
+      batch?.network_event_subscription_id ??
+      account_email?.network_event_subscription_id
+    if (network_event_subscription_id) {
+      subscription = await trx('network_event_subscriptions')
+        .where({ network_event_subscription_id })
+        .forUpdate()
+        .first()
+    }
+    if (batch && subscription?.contact_email_address) {
+      email_address_hash = hash_email_address(
+        subscription.contact_email_address
+      )
+    } else if (account_email) {
+      email_address_hash = account_email.email_address_hash
+    }
+    if (!email_address_hash) return false
+
+    await trx('network_event_rejected_email_addresses')
+      .insert({
+        email_address_hash,
+        rejection_event_type: event.type,
+        rejected_at: now
+      })
+      .onConflict('email_address_hash')
+      .merge()
+
+    // A requested new address that bounced drops the change; the current
+    // address keeps working.
+    if (
+      subscription?.pending_contact_email_address &&
+      hash_email_address(subscription.pending_contact_email_address) ===
+        email_address_hash
+    ) {
+      await trx('network_event_subscriptions')
+        .where({ network_event_subscription_id })
+        .update({
+          pending_contact_email_address: null,
+          confirmation_token_hash: null,
+          confirmation_token_encrypted: null,
+          confirmation_expires_at: null
+        })
+      return true
+    }
+
+    // Every email destination sending to the rejected address stops.
+    if (
+      subscription?.contact_email_address &&
+      hash_email_address(subscription.contact_email_address) ===
+        email_address_hash
+    ) {
+      const rows = await trx(
+        'network_event_subscription_destinations as destination'
+      )
+        .join(
+          'network_event_subscriptions as subscription',
+          'subscription.network_event_subscription_id',
+          'destination.network_event_subscription_id'
         )
+        .where({
+          'subscription.contact_email_address':
+            subscription.contact_email_address,
+          'destination.delivery_channel': DELIVERY_CHANNELS.email
+        })
+        .select('destination.network_event_subscription_destination_id')
+      const destination_ids = rows.map(
+        (row) => row.network_event_subscription_destination_id
+      )
+      if (destination_ids.length) {
+        await trx('network_event_subscription_destinations')
+          .whereIn('network_event_subscription_destination_id', destination_ids)
+          .update({
+            destination_status:
+              DESTINATION_STATUSES.disabled_after_email_rejection
+          })
+        await cancel_pending_work({ db: trx, destination_ids, now })
       }
     }
-    if (!destination_ids.length) return false
-    await trx('network_event_subscription_destinations')
-      .whereIn('network_event_subscription_destination_id', destination_ids)
-      .update({
-        destination_status: DESTINATION_STATUSES.disabled_after_email_rejection
-      })
-    await cancel_pending_work({ db: trx, destination_ids, now })
     return true
   })
   req.app.locals.logger(
-    `email event ${event.type} ${is_applied ? 'disabled an email destination' : 'matched no destination'}`
+    `email event ${event.type} ${is_applied ? 'recorded a rejected address' : 'matched no sent email'}`
   )
   res.status(200).send({ is_applied })
 })
@@ -694,6 +790,15 @@ router.post(
         .forUpdate()
         .first()
       if (!subscription) refuse(404, 'confirmation not found or expired')
+      // A click from the address proves it receives mail again.
+      await trx('network_event_rejected_email_addresses')
+        .where({
+          email_address_hash: hash_email_address(
+            subscription.pending_contact_email_address ??
+              subscription.contact_email_address
+          )
+        })
+        .del()
 
       const cleared = {
         confirmation_token_hash: null,
@@ -776,6 +881,12 @@ const remove_destination = async ({ trx, subscription, where }) => {
   const subscription_where = {
     network_event_subscription_id: subscription.network_event_subscription_id
   }
+  // Serializes concurrent removals, so the last one always sees no
+  // destinations left and deletes the subscription.
+  await trx('network_event_subscriptions')
+    .where(subscription_where)
+    .forUpdate()
+    .first()
   await trx('network_event_subscription_destinations')
     .where(subscription_where)
     .where(where)
@@ -808,14 +919,7 @@ router.post(
     const created_by_visitor_hash = hash_visitor_address(visitor_address(req))
 
     const created = await db.transaction(async (trx) => {
-      const { visitor_count } = await trx('network_event_subscriptions')
-        .where({ created_by_visitor_hash })
-        .where('created_at', '>', new Date(now.getTime() - DAY_MS))
-        .count('* as visitor_count')
-        .first()
-      if (Number(visitor_count) >= MAX_SUBSCRIPTIONS_PER_VISITOR_PER_DAY) {
-        refuse(429, 'too many subscriptions created today; try again tomorrow')
-      }
+      await ensure_visitor_capacity({ trx, created_by_visitor_hash, now })
       await ensure_contact_email_capacity({
         db: trx,
         contact_email_address,
@@ -1055,10 +1159,29 @@ router.patch(
   handle(async (req, res) => {
     const { db } = req.app.locals
     const subscription = await load_authorized_subscription(req)
+    // A contact change sends an email to the new address, so the unsigned
+    // route gates it like every other email-sending request.
+    if (req.body?.contact_email_address !== undefined) {
+      await require_turnstile(req)
+    }
     const now = new Date()
-    const updated = await db.transaction((trx) =>
-      update_subscription({ trx, subscription, body: req.body ?? {}, now })
-    )
+    const updated = await db.transaction(async (trx) => {
+      // Re-read under lock, so a confirmation landing meanwhile is seen.
+      const locked = await trx('network_event_subscriptions')
+        .where({
+          network_event_subscription_id:
+            subscription.network_event_subscription_id
+        })
+        .forUpdate()
+        .first()
+      if (!locked) refuse(404, 'subscription not found')
+      return update_subscription({
+        trx,
+        subscription: locked,
+        body: req.body ?? {},
+        now
+      })
+    })
     const destinations = await load_destinations(
       db,
       subscription.network_event_subscription_id
@@ -1302,6 +1425,17 @@ router.post(
       refuse(400, 'only webhook destinations have a signing secret')
     }
     const now = new Date()
+    // A second rotation inside the overlap would drop the secret consumers
+    // may still hold, so it waits until the previous one expires.
+    if (
+      destination.previous_webhook_signing_secret_expires_at &&
+      new Date(destination.previous_webhook_signing_secret_expires_at) > now
+    ) {
+      refuse(
+        409,
+        'a rotation is already in progress; rotate again once the previous secret expires'
+      )
+    }
     const webhook_signing_secret = generate_webhook_signing_secret()
     // The current secret keeps signing beside the new one for the overlap.
     // It is re-sealed so the row never holds the same ciphertext twice.
@@ -1384,6 +1518,7 @@ const check_signed_parameters = ({ action, parameters }) => {
 }
 
 const ensure_owner_capacity = async ({ trx, owner_account }) => {
+  await lock_cap_key(trx, 'owner', owner_account)
   const { owned_count } = await trx('network_event_subscriptions')
     .where({ owner_account })
     .count('* as owned_count')
@@ -1435,6 +1570,15 @@ const run_signed_action = async ({
       ) {
         refuse(400, 'an email destination needs a contact_email_address')
       }
+      // A signed create needs no Turnstile, but one that mails a contact
+      // address counts against its visitor like an unsigned create, so fresh
+      // keys cannot mail an unbounded list of addresses.
+      const created_by_visitor_hash = contact_email_address
+        ? hash_visitor_address(visitor_address(req))
+        : null
+      if (created_by_visitor_hash) {
+        await ensure_visitor_capacity({ trx, created_by_visitor_hash, now })
+      }
       await ensure_owner_capacity({ trx, owner_account: account })
       if (contact_email_address) {
         await ensure_contact_email_capacity({
@@ -1451,6 +1595,7 @@ const run_signed_action = async ({
           destinations,
           contact_email_address,
           owner_account: account,
+          created_by_visitor_hash,
           now
         })
       }

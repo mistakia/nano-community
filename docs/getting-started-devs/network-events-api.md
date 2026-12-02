@@ -321,23 +321,23 @@ All routes sit under `https://nano.community/api/network/subscriptions`. Bodies 
 
 Creation needs a contact email address and a Cloudflare Turnstile token, so it is meant for the web page. A bot signs its requests instead.
 
-| Route                                                      | Needs                | Does                                                                                         |
-| ---------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------- |
-| `POST /`                                                   | Turnstile            | Creates a subscription. Returns the subscription, `management_token` and webhook secrets.    |
-| `POST /manage-link-recovery`                               | Turnstile            | Emails new manage links for an `email_address`. The answer never says whether any exist.     |
-| `POST /<id>/confirmation-resend`                           | Token and Turnstile  | Sends the pending confirmation again, at most once a minute.                                 |
-| `POST /email-confirmation`                                 | `confirmation_token` | Confirms a subscription or a changed contact email address.                                  |
-| `POST /email-unsubscribe`                                  | Unsubscribe token    | Removes the email destination. The token is in the `token` query parameter or the form body. |
-| `GET /estimate`                                            | None                 | Returns `alert_count` and `alerts_per_week` over the last 30 days for the filters.           |
-| `GET /<id>`                                                | Token                | Returns the subscription, its destinations and recent deliveries.                            |
-| `PATCH /<id>`                                              | Token                | Changes filters, the contact email address, or `subscription_status` (`active`, `paused`).   |
-| `DELETE /<id>`                                             | Token                | Deletes the subscription.                                                                    |
-| `POST /<id>/destinations`                                  | Token                | Adds a destination, within the caps.                                                         |
-| `PATCH /<id>/destinations/<destination_id>`                | Token                | Pauses, resumes or re-enables, and changes `email_cadence` or `webhook_url`.                 |
-| `DELETE /<id>/destinations/<destination_id>`               | Token                | Removes a destination. Removing the last one deletes the subscription.                       |
-| `POST /<id>/destinations/<destination_id>/test`            | Token                | Sends a test delivery.                                                                       |
-| `POST /<id>/destinations/<destination_id>/secret-rotation` | Token                | Rotates the signing secret, with 24 hours of dual signatures.                                |
-| `POST /signed`                                             | Signed message       | Acts for a Nano account, below.                                                              |
+| Route                                                      | Needs                | Does                                                                                                                                                                       |
+| ---------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /`                                                   | Turnstile            | Creates a subscription. Returns the subscription, `management_token` and webhook secrets.                                                                                  |
+| `POST /manage-link-recovery`                               | Turnstile            | Emails new manage links for an `email_address`. The answer never says whether any exist.                                                                                   |
+| `POST /<id>/confirmation-resend`                           | Token and Turnstile  | Sends the pending confirmation again, at most once a minute.                                                                                                               |
+| `POST /email-confirmation`                                 | `confirmation_token` | Confirms a subscription or a changed contact email address.                                                                                                                |
+| `POST /email-unsubscribe`                                  | Unsubscribe token    | Removes the email destination. The token is in the `token` query parameter or the `unsubscribe_token` body field.                                                          |
+| `GET /estimate`                                            | None                 | Returns `alert_count` and `alerts_per_week` over the last 30 days for the filters.                                                                                         |
+| `GET /<id>`                                                | Token                | Returns the subscription, its destinations and recent deliveries.                                                                                                          |
+| `PATCH /<id>`                                              | Token                | Changes filters, the contact email address (with a `turnstile_token`), or `subscription_status` (`active`, `paused`, with an optional `pause_ends_at` up to 24 hours out). |
+| `DELETE /<id>`                                             | Token                | Deletes the subscription.                                                                                                                                                  |
+| `POST /<id>/destinations`                                  | Token                | Adds a destination, within the caps.                                                                                                                                       |
+| `PATCH /<id>/destinations/<destination_id>`                | Token                | Pauses, resumes or re-enables, and changes `email_cadence` or `webhook_url`.                                                                                               |
+| `DELETE /<id>/destinations/<destination_id>`               | Token                | Removes a destination. Removing the last one deletes the subscription.                                                                                                     |
+| `POST /<id>/destinations/<destination_id>/test`            | Token                | Sends a test delivery.                                                                                                                                                     |
+| `POST /<id>/destinations/<destination_id>/secret-rotation` | Token                | Rotates the signing secret, with 24 hours of dual signatures.                                                                                                              |
+| `POST /signed`                                             | Signed message       | Acts for a Nano account, below.                                                                                                                                            |
 
 A create body looks like this:
 

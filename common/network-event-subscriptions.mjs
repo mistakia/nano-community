@@ -99,6 +99,12 @@ export const build_manage_url = ({
   return `${site_url}${MANAGE_PAGE_PATH}#${fragment}`
 }
 
+// A contact change is confirmed from the new address, which must not get the
+// management token: a mistyped address would hand a stranger the
+// subscription. Its link carries only the confirmation token.
+export const build_confirmation_page_url = ({ site_url, confirmation_token }) =>
+  `${site_url}${MANAGE_PAGE_PATH}#${new URLSearchParams({ confirmation: confirmation_token })}`
+
 export const build_unsubscribe_page_url = ({ site_url, unsubscribe_token }) =>
   `${site_url}${MANAGE_PAGE_PATH}#${new URLSearchParams({ unsubscribe: unsubscribe_token })}`
 

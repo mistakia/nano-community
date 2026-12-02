@@ -10,6 +10,7 @@ import send_network_event_email, {
 } from '#libs-server/network-event-subscriptions/send-network-event-email.mjs'
 import enqueue_network_event_deliveries from '#libs-server/network-event-subscriptions/enqueue-network-event-deliveries.mjs'
 import process_network_event_deliveries from '#libs-server/network-event-subscriptions/process-network-event-deliveries.mjs'
+import { hash_email_address } from '#libs-server/network-event-subscriptions/network-event-subscription-secrets.mjs'
 import { mochaGlobalSetup } from './global.mjs'
 import {
   insert_events,
@@ -169,6 +170,53 @@ describe('network event email sending', () => {
       expect(sent[0].headers['List-Unsubscribe-Post']).to.equal(
         'List-Unsubscribe=One-Click'
       )
+    })
+
+    it('skips a rejected address for a batch and a webhook notice, but not a confirmation', async () => {
+      const { subscription, destinations } = await insert_test_subscription({
+        destinations: [
+          { delivery_channel: 'email', email_cadence: 'each_event' }
+        ]
+      })
+      await knex('network_event_rejected_email_addresses').insert({
+        email_address_hash: hash_email_address('subscriber@example.com'),
+        rejection_event_type: 'email.bounced'
+      })
+      await insert_events([fork])
+      const sent = []
+      const senders = {
+        send_webhook: async () => ({ outcome: 'delivered' }),
+        ...create_network_event_email_senders({
+          db: knex,
+          send: async (input) => {
+            sent.push(input)
+            return { outcome: 'delivered', resend_email_id: 'email-789' }
+          }
+        })
+      }
+      const now = new Date()
+      await enqueue_network_event_deliveries({ db: knex, now })
+      await process_network_event_deliveries({ db: knex, now, senders })
+      expect(sent).to.have.length(0)
+      const destination = await knex('network_event_subscription_destinations')
+        .where({
+          network_event_subscription_destination_id:
+            destinations[0].network_event_subscription_destination_id
+        })
+        .first()
+      expect(destination.destination_status).to.equal(
+        'disabled_after_email_rejection'
+      )
+
+      const notice = await senders.send_account_email({
+        network_event_account_email: {
+          network_event_account_email_id: 'notice-1',
+          account_email_kind: 'webhook_disabled_notice'
+        },
+        network_event_subscription: subscription
+      })
+      expect(notice.outcome).to.equal('permanent_failure')
+      expect(sent).to.have.length(0)
     })
 
     it('leaves the batch pending when no key is configured', async () => {

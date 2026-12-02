@@ -9,6 +9,7 @@ import {
   generate_webhook_signing_secret,
   sign_standard_webhook
 } from '#libs-server/network-event-subscriptions/sign-standard-webhook.mjs'
+import { hash_email_address } from '#libs-server/network-event-subscriptions/network-event-subscription-secrets.mjs'
 import { mochaGlobalSetup } from './global.mjs'
 import {
   insert_test_subscription,
@@ -103,6 +104,82 @@ describe('API /network/subscriptions/email-events', () => {
     expect(await destination_status()).to.equal(
       'disabled_after_email_rejection'
     )
+  })
+
+  it('records the rejected address so other mail to it stops', async () => {
+    await post_event({
+      type: 'email.bounced',
+      data: { email_id: 'email-known', bounce: { type: 'Permanent' } }
+    })
+    const row = await knex('network_event_rejected_email_addresses')
+      .where({
+        email_address_hash: hash_email_address('subscriber@example.com')
+      })
+      .first()
+    expect(row.rejection_event_type).to.equal('email.bounced')
+  })
+
+  it('drops a contact change whose new address bounces, keeping the current one', async () => {
+    const { subscription, destinations } = await insert_test_subscription({
+      contact_email_address: 'current@example.com',
+      pending_contact_email_address: 'typo@example.con',
+      destinations: [{ delivery_channel: 'email', email_cadence: 'each_event' }]
+    })
+    await knex('network_event_account_emails').insert({
+      account_email_kind: 'contact_email_change_confirmation',
+      email_address_hash: hash_email_address('typo@example.con'),
+      network_event_subscription_id: subscription.network_event_subscription_id,
+      email_status: 'sent',
+      sent_at: new Date(),
+      resend_email_id: 'email-change'
+    })
+    const res = await post_event({
+      type: 'email.bounced',
+      data: { email_id: 'email-change', bounce: { type: 'Permanent' } }
+    })
+    expect(res.body.is_applied).to.equal(true)
+    const destination = await knex('network_event_subscription_destinations')
+      .where({
+        network_event_subscription_destination_id:
+          destinations[0].network_event_subscription_destination_id
+      })
+      .first()
+    expect(destination.destination_status).to.equal('active')
+    const row = await knex('network_event_subscriptions')
+      .where({
+        network_event_subscription_id:
+          subscription.network_event_subscription_id
+      })
+      .first()
+    expect(row.contact_email_address).to.equal('current@example.com')
+    expect(row.pending_contact_email_address).to.equal(null)
+  })
+
+  it('records a bounce of a webhook-only subscription notice', async () => {
+    const { subscription } = await insert_test_subscription({
+      contact_email_address: 'bot@example.com',
+      destinations: [
+        { delivery_channel: 'webhook', webhook_url: 'https://example.org/h' }
+      ]
+    })
+    await knex('network_event_account_emails').insert({
+      account_email_kind: 'webhook_disabled_notice',
+      email_address_hash: hash_email_address('bot@example.com'),
+      network_event_subscription_id: subscription.network_event_subscription_id,
+      email_status: 'sent',
+      sent_at: new Date(),
+      resend_email_id: 'email-notice'
+    })
+    const res = await post_event({
+      type: 'email.complained',
+      data: { email_id: 'email-notice' }
+    })
+    expect(res.body.is_applied).to.equal(true)
+    expect(
+      await knex('network_event_rejected_email_addresses')
+        .where({ email_address_hash: hash_email_address('bot@example.com') })
+        .first()
+    ).to.not.equal(undefined)
   })
 
   it('refuses a bad signature with 401', async () => {

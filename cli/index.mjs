@@ -595,7 +595,7 @@ const SUBSCRIPTION_FIELDS = [
   {
     name: 'network_event_types',
     message:
-      'Event types, comma-separated (see https://nano.community/docs/getting-started-devs/network-events-api):'
+      'Event types, comma-separated (see https://nano.community/getting-started-devs/network-events-api):'
   },
   {
     name: 'include_condition_ended_events',
@@ -799,6 +799,17 @@ const delete_subscription = {
   }
 }
 
+// A manage link carries subscription=<id>&token=<token> after its #. Accepts
+// the whole link, its fragment, or the bare token.
+export const read_management_token = (input) => {
+  const value = (input || '').trim()
+  const fragment = value.includes('#')
+    ? value.slice(value.indexOf('#') + 1)
+    : value
+  if (!fragment.includes('=')) return value
+  return new URLSearchParams(fragment).get('token') || ''
+}
+
 const claim_subscription = {
   name: 'subscriptions claim',
   args: ['network_event_subscription_id'],
@@ -809,11 +820,9 @@ const claim_subscription = {
     const key = await load_private_key()
     // The token goes in a header, never in the signed message, so it is
     // neither shown in the review nor kept in the message.
-    const management_token = (
-      (await ask_hidden(
-        'Management token (the part of the manage link after #, hidden):'
-      )) || ''
-    ).trim()
+    const management_token = read_management_token(
+      await ask_hidden('Manage link, or its token= value (hidden):')
+    )
     if (!management_token) throw new Error('A management token is required')
     await sign_subscription_action({
       api_url,

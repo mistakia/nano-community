@@ -234,6 +234,20 @@ describe('API /network/subscriptions', () => {
       expect(await resend()).to.have.status(202)
     })
 
+    it('holds the daily email cap when creates for one address race', async () => {
+      const responses = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          create({ contact_email_address: 'racing@example.com' })
+        )
+      )
+      const created = responses.filter((response) => response.status === 201)
+      expect(created).to.have.length(3)
+      const { email_count } = await knex('network_event_account_emails')
+        .count('* as email_count')
+        .first()
+      expect(Number(email_count)).to.equal(3)
+    })
+
     it('holds 3 account emails per address a day across create, re-send and recovery', async () => {
       const { body } = await create()
       const id = body.network_event_subscription.network_event_subscription_id
@@ -269,10 +283,19 @@ describe('API /network/subscriptions', () => {
         .post(`${BASE}/email-confirmation`)
         .send({ confirmation_token: await confirmation_token_of(id) })
 
-      const patch = await as_owner(
+      const without_turnstile = await as_owner(
         chai.request(server).patch(`${BASE}/${id}`),
         body.management_token
       ).send({ contact_email_address: 'new-address@example.com' })
+      expect(without_turnstile).to.have.status(400)
+
+      const patch = await as_owner(
+        chai.request(server).patch(`${BASE}/${id}`),
+        body.management_token
+      ).send({
+        contact_email_address: 'new-address@example.com',
+        turnstile_token: 'pass'
+      })
       expect(patch).to.have.status(200)
       expect(patch.body.contact_email_address).to.equal(CONTACT)
       expect(patch.body.pending_contact_email_address).to.equal(
@@ -287,6 +310,25 @@ describe('API /network/subscriptions', () => {
       expect(row.contact_email_address).to.equal('new-address@example.com')
       expect(row.pending_contact_email_address).to.equal(null)
       expect(row.subscription_status).to.equal('active')
+    })
+  })
+
+  describe('rejected addresses', () => {
+    it('clears the record when the address confirms', async () => {
+      await knex('network_event_rejected_email_addresses').insert({
+        email_address_hash: hash_email_address(CONTACT),
+        rejection_event_type: 'email.bounced'
+      })
+      const { body } = await create()
+      const id = body.network_event_subscription.network_event_subscription_id
+      await chai
+        .request(server)
+        .post(`${BASE}/email-confirmation`)
+        .send({ confirmation_token: await confirmation_token_of(id) })
+      const row = await knex('network_event_rejected_email_addresses')
+        .where({ email_address_hash: hash_email_address(CONTACT) })
+        .first()
+      expect(row).to.equal(undefined)
     })
   })
 
@@ -411,6 +453,26 @@ describe('API /network/subscriptions', () => {
       const overlap_hours =
         (row.previous_webhook_signing_secret_expires_at - Date.now()) / 3600000
       expect(overlap_hours).to.be.within(23.9, 24)
+
+      const again = await as_owner(
+        chai
+          .request(server)
+          .post(
+            `${BASE}/${id}/destinations/${webhook.network_event_subscription_destination_id}/secret-rotation`
+          ),
+        body.management_token
+      )
+      expect(again).to.have.status(409)
+    })
+
+    it('refuses an address with a display name or a list', async () => {
+      for (const contact_email_address of [
+        'Name <someone@example.com>',
+        'a@example.com,b@example.com'
+      ]) {
+        const res = await create({ contact_email_address })
+        expect(res).to.have.status(400)
+      }
     })
 
     it('sends a test and refuses another within 10 seconds', async () => {

@@ -196,6 +196,6 @@ nano-community subscriptions claim <network_event_subscription_id>
 - `list` prints the subscriptions the account owns.
 - `update` asks for the same filters, the contact email address and a status of `active` or `paused`. A blank answer keeps the field. It does not change destinations, which the management token controls through the API or the manage page.
 - `delete` deletes the subscription and its destinations.
-- `claim` makes the account the owner of a subscription made on the web. It asks for the management token, the part of the manage link after `#`, at a hidden prompt, and sends it in a header so it is never part of the signed message.
+- `claim` makes the account the owner of a subscription made on the web. It asks at a hidden prompt for the manage link, or its `token=` value, and sends it in a header so it is never part of the signed message.
 
 Event types are checked by the server, and the valid ones are in the [Network Events API](/getting-started-devs/network-events-api). An account may own up to 20 subscriptions.

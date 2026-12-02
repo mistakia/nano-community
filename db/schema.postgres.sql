@@ -935,6 +935,20 @@ CREATE INDEX IF NOT EXISTS network_event_account_emails_resend_email_id_idx
   ON public.network_event_account_emails (resend_email_id)
   WHERE resend_email_id IS NOT NULL;
 
+-- Addresses whose mail bounced permanently, drew a spam complaint or was
+-- suppressed, keyed by the keyed HMAC of the address. Mail the worker sends on
+-- its own (alert batches, webhook notices) skips them; mail the user asks for
+-- (confirmations, manage-link recovery) still goes, and confirming an address
+-- removes its row.
+CREATE TABLE IF NOT EXISTS public.network_event_rejected_email_addresses (
+  email_address_hash   text PRIMARY KEY,
+  rejection_event_type text NOT NULL
+    CHECK (rejection_event_type IN (
+      'email.bounced', 'email.complained', 'email.suppressed'
+    )),
+  rejected_at          timestamptz NOT NULL DEFAULT now()
+);
+
 -- One row per (destination, event). next_attempt_at is the first due time
 -- (after any hold-down or digest boundary), the retry time and the claim lease.
 CREATE TABLE IF NOT EXISTS public.network_event_deliveries (

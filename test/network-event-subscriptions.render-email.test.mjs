@@ -151,7 +151,7 @@ describe('network event email rendering', () => {
       [
         'contact_email_change_confirmation',
         'Confirm your new alert email address',
-        ['subscription', 'token', 'confirmation']
+        ['confirmation']
       ],
       [
         'manage_link_recovery',
