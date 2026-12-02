@@ -57,6 +57,10 @@ Part of the nano cryptocurrency ecosystem maintained in this user-base. Sibling 
 
 nano.community is the web portal to the Nano community's nostr task board. The protocol is `docs/design/task-board-protocol.md`. The build and cutover are [[user:task/github/mistakia/nano-community/73-setup-initial-community-project-management-system.md]], and the relay is [[user:text/homelab/nano-community-task-board-relay.md]]. Base publishes the operator's public tasks to the board per [[user:text/base/nostr-integration.md]].
 
+## Network Event Subscriptions
+
+A visitor or a signed Nano account subscribes to public network events and receives them by email, hourly or daily digest, or a signed webhook, and Atom and JSON feeds carry the same events. One pm2 worker, `network-event-delivery`, follows the event cursor and sends to every matching destination. The plan is [[user:task/nano-cryptocurrency/nano-community/build-network-event-subscriptions.md]], and the public contract is `docs/getting-started-devs/network-events-api.md`.
+
 ## Block Notes
 
 An account owner signs a `set_block_meta` message to attach a public note to a confirmed block it published, shown on the block page. `blocks_meta` is a projection of `nano_community_messages`, rebuilt by `scripts/rebuild-blocks-meta.mjs`. The operator hides a note with `scripts/hide-block-note.mjs`.
