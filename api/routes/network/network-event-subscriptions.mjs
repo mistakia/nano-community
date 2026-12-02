@@ -62,7 +62,9 @@ const RECENT_DELIVERY_LIMIT = 20
 const ESTIMATE_CACHE_SECONDS = 5 * 60
 const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// No display names, lists or quoting: one bare address, so each mailbox has
+// one hash for the per-address caps.
+const EMAIL_RE = /^[^\s@<>",;()]+@[^\s@<>",;()]+\.[^\s@<>",;()]+$/
 const MAX_EMAIL_LENGTH = 254
 const MAX_WEBHOOK_URL_LENGTH = 2048
 
@@ -879,6 +881,12 @@ const remove_destination = async ({ trx, subscription, where }) => {
   const subscription_where = {
     network_event_subscription_id: subscription.network_event_subscription_id
   }
+  // Serializes concurrent removals, so the last one always sees no
+  // destinations left and deletes the subscription.
+  await trx('network_event_subscriptions')
+    .where(subscription_where)
+    .forUpdate()
+    .first()
   await trx('network_event_subscription_destinations')
     .where(subscription_where)
     .where(where)
@@ -1157,9 +1165,23 @@ router.patch(
       await require_turnstile(req)
     }
     const now = new Date()
-    const updated = await db.transaction((trx) =>
-      update_subscription({ trx, subscription, body: req.body ?? {}, now })
-    )
+    const updated = await db.transaction(async (trx) => {
+      // Re-read under lock, so a confirmation landing meanwhile is seen.
+      const locked = await trx('network_event_subscriptions')
+        .where({
+          network_event_subscription_id:
+            subscription.network_event_subscription_id
+        })
+        .forUpdate()
+        .first()
+      if (!locked) refuse(404, 'subscription not found')
+      return update_subscription({
+        trx,
+        subscription: locked,
+        body: req.body ?? {},
+        now
+      })
+    })
     const destinations = await load_destinations(
       db,
       subscription.network_event_subscription_id
@@ -1403,6 +1425,17 @@ router.post(
       refuse(400, 'only webhook destinations have a signing secret')
     }
     const now = new Date()
+    // A second rotation inside the overlap would drop the secret consumers
+    // may still hold, so it waits until the previous one expires.
+    if (
+      destination.previous_webhook_signing_secret_expires_at &&
+      new Date(destination.previous_webhook_signing_secret_expires_at) > now
+    ) {
+      refuse(
+        409,
+        'a rotation is already in progress; rotate again once the previous secret expires'
+      )
+    }
     const webhook_signing_secret = generate_webhook_signing_secret()
     // The current secret keeps signing beside the new one for the overlap.
     // It is re-sealed so the row never holds the same ciphertext twice.

@@ -761,14 +761,34 @@ export const prune_network_event_subscription_rows = async ({ db, now }) => {
       DELIVERY_STATUSES.cancelled_by_pause
     ])
     .where('settled_at', '<', retention_cutoff)
+    // A delivered began row of a condition still open is kept, because the
+    // email pair rule reads it when the ended row arrives, however late.
+    .whereNotExists(function () {
+      this.select(db.raw('1'))
+        .from('network_events as began')
+        .whereRaw(
+          'began.network_event_id = network_event_deliveries.network_event_id'
+        )
+        .where('began.network_event_phase', 'began')
+        .whereNotExists(function () {
+          this.select(db.raw('1'))
+            .from('network_events as ended')
+            .whereRaw(
+              'ended.network_event_condition_id = began.network_event_condition_id'
+            )
+            .where('ended.network_event_phase', 'ended')
+        })
+    })
     .del()
   const pruned_batch_count = await db('network_event_email_batches')
     .where({ batch_status: 'sent' })
     .where('sent_at', '<', retention_cutoff)
     .del()
+  // Sent and abandoned account emails both go; a recovery row has no
+  // subscription to cascade from, so nothing else would remove it.
   const pruned_account_email_count = await db('network_event_account_emails')
-    .where({ email_status: 'sent' })
-    .where('sent_at', '<', retention_cutoff)
+    .whereIn('email_status', ['sent', 'abandoned'])
+    .where('created_at', '<', retention_cutoff)
     .del()
   const pruned_digest_count = await db('accepted_community_request_digests')
     .where(

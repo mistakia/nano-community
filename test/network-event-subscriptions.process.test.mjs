@@ -5,7 +5,8 @@ import knex from '#db'
 import enqueue_network_event_deliveries from '#libs-server/network-event-subscriptions/enqueue-network-event-deliveries.mjs'
 import process_network_event_deliveries, {
   SEND_OUTCOMES,
-  get_retry_at
+  get_retry_at,
+  prune_network_event_subscription_rows
 } from '#libs-server/network-event-subscriptions/process-network-event-deliveries.mjs'
 import summarize_network_event_delivery_health from '#libs-server/network-event-subscriptions/summarize-network-event-delivery-health.mjs'
 import { DELIVERY_RETRY_DELAYS_MINUTES } from '#common/network-event-subscriptions.mjs'
@@ -151,6 +152,32 @@ describe('network event delivery processing', () => {
     expect(
       calls.webhooks.map((call) => call.network_event.network_event_phase)
     ).to.deep.equal(['ended'])
+  })
+
+  it('keeps a delivered began row past retention while its condition is open', async () => {
+    const { senders } = create_senders()
+    await insert_test_subscription({
+      destinations: [{ delivery_channel: 'webhook' }]
+    })
+    await insert_events([offline_began({ began_at: seconds_at(0) })])
+    await run_cycle({ now: at(1), senders })
+    await prune_network_event_subscription_rows({
+      db: knex,
+      now: new Date(at(1).getTime() + 91 * DAY_MS)
+    })
+    expect(
+      (await load_deliveries()).map((row) => row.delivery_status)
+    ).to.deep.equal(['delivered'])
+
+    await insert_events([
+      offline_ended({ began_at: seconds_at(0), ended_at: seconds_at(30) })
+    ])
+    await run_cycle({ now: new Date(at(2).getTime() + 91 * DAY_MS), senders })
+    await prune_network_event_subscription_rows({
+      db: knex,
+      now: new Date(at(3).getTime() + 182 * DAY_MS)
+    })
+    expect(await load_deliveries()).to.have.length(0)
   })
 
   describe('email cadence', () => {
