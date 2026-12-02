@@ -117,6 +117,10 @@ describe('API /network events feeds', () => {
     expect(ids).to.deep.equal(PUBLIC_EVENTS.map(urn).reverse())
     expect(response.body).to.include('<updated>1970-01-01T00:16:43Z</updated>')
     expect(response.body).to.include('rel="self"')
+    // RFC 4287 requires an author on the feed or on every entry.
+    expect(response.body).to.include(
+      '<author><name>nano.community</name></author>'
+    )
   })
 
   it('serves a JSON Feed 1.1 document', async () => {

@@ -234,6 +234,20 @@ describe('API /network/subscriptions', () => {
       expect(await resend()).to.have.status(202)
     })
 
+    it('holds the daily email cap when creates for one address race', async () => {
+      const responses = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          create({ contact_email_address: 'racing@example.com' })
+        )
+      )
+      const created = responses.filter((response) => response.status === 201)
+      expect(created).to.have.length(3)
+      const { email_count } = await knex('network_event_account_emails')
+        .count('* as email_count')
+        .first()
+      expect(Number(email_count)).to.equal(3)
+    })
+
     it('holds 3 account emails per address a day across create, re-send and recovery', async () => {
       const { body } = await create()
       const id = body.network_event_subscription.network_event_subscription_id

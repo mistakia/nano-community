@@ -262,12 +262,21 @@ const new_confirmation_columns = (now) => {
 
 // Rate records and account emails
 
+// Every cap counts rows and then inserts, so each check first takes a
+// transaction advisory lock on its key: concurrent requests for one key queue
+// instead of all seeing a count under the cap. Callers run inside a
+// transaction and take the locks in one order (visitor, owner, contact
+// address, email allowance), so they never deadlock.
+const lock_cap_key = (trx, scope, key) =>
+  trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`${scope}:${key}`])
+
 // Refuses when the address already had its account emails for the day.
 export const ensure_account_email_allowance = async ({
   db,
   email_address_hash,
   now
 }) => {
+  await lock_cap_key(db, 'account_email', email_address_hash)
   const { sent_count } = await db('network_event_account_emails')
     .where({ email_address_hash })
     .where('created_at', '>', new Date(now.getTime() - DAY_MS))
@@ -458,11 +467,32 @@ export const create_subscription = async ({
   }
 }
 
+const ensure_visitor_capacity = async ({
+  trx,
+  created_by_visitor_hash,
+  now
+}) => {
+  await lock_cap_key(trx, 'visitor', created_by_visitor_hash)
+  const { visitor_count } = await trx('network_event_subscriptions')
+    .where({ created_by_visitor_hash })
+    .where('created_at', '>', new Date(now.getTime() - DAY_MS))
+    .count('* as visitor_count')
+    .first()
+  if (Number(visitor_count) >= MAX_SUBSCRIPTIONS_PER_VISITOR_PER_DAY) {
+    refuse(429, 'too many subscriptions created today; try again tomorrow')
+  }
+}
+
 export const ensure_contact_email_capacity = async ({
   db,
   contact_email_address,
   now
 }) => {
+  await lock_cap_key(
+    db,
+    'contact_email',
+    hash_email_address(contact_email_address)
+  )
   const { subscription_count } = await db('network_event_subscriptions')
     .where({ contact_email_address })
     .count('* as subscription_count')
@@ -808,14 +838,7 @@ router.post(
     const created_by_visitor_hash = hash_visitor_address(visitor_address(req))
 
     const created = await db.transaction(async (trx) => {
-      const { visitor_count } = await trx('network_event_subscriptions')
-        .where({ created_by_visitor_hash })
-        .where('created_at', '>', new Date(now.getTime() - DAY_MS))
-        .count('* as visitor_count')
-        .first()
-      if (Number(visitor_count) >= MAX_SUBSCRIPTIONS_PER_VISITOR_PER_DAY) {
-        refuse(429, 'too many subscriptions created today; try again tomorrow')
-      }
+      await ensure_visitor_capacity({ trx, created_by_visitor_hash, now })
       await ensure_contact_email_capacity({
         db: trx,
         contact_email_address,
@@ -1389,6 +1412,7 @@ const check_signed_parameters = ({ action, parameters }) => {
 }
 
 const ensure_owner_capacity = async ({ trx, owner_account }) => {
+  await lock_cap_key(trx, 'owner', owner_account)
   const { owned_count } = await trx('network_event_subscriptions')
     .where({ owner_account })
     .count('* as owned_count')
@@ -1440,6 +1464,15 @@ const run_signed_action = async ({
       ) {
         refuse(400, 'an email destination needs a contact_email_address')
       }
+      // A signed create needs no Turnstile, but one that mails a contact
+      // address counts against its visitor like an unsigned create, so fresh
+      // keys cannot mail an unbounded list of addresses.
+      const created_by_visitor_hash = contact_email_address
+        ? hash_visitor_address(visitor_address(req))
+        : null
+      if (created_by_visitor_hash) {
+        await ensure_visitor_capacity({ trx, created_by_visitor_hash, now })
+      }
       await ensure_owner_capacity({ trx, owner_account: account })
       if (contact_email_address) {
         await ensure_contact_email_capacity({
@@ -1456,6 +1489,7 @@ const run_signed_action = async ({
           destinations,
           contact_email_address,
           owner_account: account,
+          created_by_visitor_hash,
           now
         })
       }

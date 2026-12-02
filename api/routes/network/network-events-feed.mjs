@@ -74,6 +74,7 @@ const render_atom = ({ network_events, self_url, site_url }) => {
   <id>${FEED_ID}</id>
   <title>${FEED_TITLE}</title>
   <updated>${updated}</updated>
+  <author><name>nano.community</name></author>
   <link rel="self" type="application/atom+xml" href="${xml_text(self_url)}"/>
   <link rel="alternate" href="${page_url}"/>
 ${entries.join('\n')}${entries.length ? '\n' : ''}</feed>
