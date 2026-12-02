@@ -14,6 +14,7 @@ const SUBSCRIPTION_TABLES = [
   'network_event_subscription_destinations',
   'network_event_email_batches',
   'network_event_account_emails',
+  'network_event_rejected_email_addresses',
   'network_event_deliveries',
   'network_event_delivery_cursor',
   'accepted_community_request_digests'

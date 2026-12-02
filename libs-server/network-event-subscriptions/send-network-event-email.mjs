@@ -4,7 +4,10 @@ import {
   render_account_email,
   render_alert_email
 } from './render-network-event-email.mjs'
-import { decrypt_with_keyring } from './network-event-subscription-secrets.mjs'
+import {
+  decrypt_with_keyring,
+  hash_email_address
+} from './network-event-subscription-secrets.mjs'
 import {
   ACCOUNT_EMAIL_KINDS,
   DELIVERY_CHANNELS,
@@ -112,6 +115,19 @@ const load_alias_by_account = async ({ db, network_events }) => {
   return Object.fromEntries(rows.map((row) => [row.account.trim(), row.alias]))
 }
 
+const SYSTEM_ACCOUNT_EMAIL_KINDS = [
+  ACCOUNT_EMAIL_KINDS.webhook_created,
+  ACCOUNT_EMAIL_KINDS.webhook_disabled_notice
+]
+
+const is_email_address_rejected = async ({ db, email_address }) =>
+  Boolean(
+    email_address &&
+    (await db('network_event_rejected_email_addresses')
+      .where({ email_address_hash: hash_email_address(email_address) })
+      .first('email_address_hash'))
+  )
+
 // The worker's email senders. send defaults to send_network_event_email and
 // is replaced in specs.
 export const create_network_event_email_senders = ({
@@ -131,6 +147,24 @@ export const create_network_event_email_senders = ({
       return permanent_failure('not an email destination')
     }
     if (!network_events.length) return permanent_failure('the batch is empty')
+    // Another subscription's mail to this address may have bounced.
+    if (
+      await is_email_address_rejected({
+        db,
+        email_address: network_event_subscription.contact_email_address
+      })
+    ) {
+      await db('network_event_subscription_destinations')
+        .where({
+          network_event_subscription_destination_id:
+            network_event_subscription_destination.network_event_subscription_destination_id
+        })
+        .update({
+          destination_status:
+            DESTINATION_STATUSES.disabled_after_email_rejection
+        })
+      return permanent_failure('the address rejected earlier mail')
+    }
     const rendered = render_alert_email({
       network_events,
       network_event_subscription,
@@ -196,25 +230,13 @@ export const create_network_event_email_senders = ({
       subscriptions = [entry]
     }
 
-    // Mail stops to an address that bounced or complained, except a
-    // confirmation of a new address.
-    if (kind !== ACCOUNT_EMAIL_KINDS.contact_email_change_confirmation) {
-      const rejected = await db(
-        'network_event_subscription_destinations as destination'
-      )
-        .join(
-          'network_event_subscriptions as subscription',
-          'subscription.network_event_subscription_id',
-          'destination.network_event_subscription_id'
-        )
-        .where({
-          'subscription.contact_email_address': to,
-          'destination.destination_status':
-            DESTINATION_STATUSES.disabled_after_email_rejection
-        })
-        .first('destination.network_event_subscription_destination_id')
-      if (rejected)
-        return permanent_failure('the address rejected earlier mail')
+    // Mail the worker sends on its own stops at a rejected address; mail
+    // the user asked for still goes, and its confirmation clears the record.
+    if (
+      SYSTEM_ACCOUNT_EMAIL_KINDS.includes(kind) &&
+      (await is_email_address_rejected({ db, email_address: to }))
+    ) {
+      return permanent_failure('the address rejected earlier mail')
     }
 
     return send({

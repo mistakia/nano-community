@@ -630,41 +630,105 @@ export const receive_email_events = handle(async (req, res) => {
 
   const now = new Date()
   const is_applied = await db.transaction(async (trx) => {
-    const batch = await trx('network_event_email_batches')
-      .where({ resend_email_id })
-      .first('network_event_subscription_destination_id')
-    let destination_ids = batch
-      ? [batch.network_event_subscription_destination_id]
-      : []
-    if (!batch) {
-      const account_email = await trx('network_event_account_emails')
-        .where({ resend_email_id })
-        .whereNotNull('network_event_subscription_id')
-        .first('network_event_subscription_id')
-      if (account_email) {
-        const rows = await trx('network_event_subscription_destinations')
-          .where({
-            network_event_subscription_id:
-              account_email.network_event_subscription_id,
-            delivery_channel: DELIVERY_CHANNELS.email
-          })
-          .select('network_event_subscription_destination_id')
-        destination_ids = rows.map(
-          (row) => row.network_event_subscription_destination_id
+    // The rejected address: an alert batch went to its subscription's
+    // contact address; an account email row holds its recipient's hash.
+    let email_address_hash = null
+    let subscription = null
+    const batch = await trx('network_event_email_batches as batch')
+      .join(
+        'network_event_subscription_destinations as destination',
+        'destination.network_event_subscription_destination_id',
+        'batch.network_event_subscription_destination_id'
+      )
+      .where({ 'batch.resend_email_id': resend_email_id })
+      .first('destination.network_event_subscription_id')
+    const account_email = batch
+      ? null
+      : await trx('network_event_account_emails')
+          .where({ resend_email_id })
+          .first('email_address_hash', 'network_event_subscription_id')
+    const network_event_subscription_id =
+      batch?.network_event_subscription_id ??
+      account_email?.network_event_subscription_id
+    if (network_event_subscription_id) {
+      subscription = await trx('network_event_subscriptions')
+        .where({ network_event_subscription_id })
+        .forUpdate()
+        .first()
+    }
+    if (batch && subscription?.contact_email_address) {
+      email_address_hash = hash_email_address(
+        subscription.contact_email_address
+      )
+    } else if (account_email) {
+      email_address_hash = account_email.email_address_hash
+    }
+    if (!email_address_hash) return false
+
+    await trx('network_event_rejected_email_addresses')
+      .insert({
+        email_address_hash,
+        rejection_event_type: event.type,
+        rejected_at: now
+      })
+      .onConflict('email_address_hash')
+      .merge()
+
+    // A requested new address that bounced drops the change; the current
+    // address keeps working.
+    if (
+      subscription?.pending_contact_email_address &&
+      hash_email_address(subscription.pending_contact_email_address) ===
+        email_address_hash
+    ) {
+      await trx('network_event_subscriptions')
+        .where({ network_event_subscription_id })
+        .update({
+          pending_contact_email_address: null,
+          confirmation_token_hash: null,
+          confirmation_token_encrypted: null,
+          confirmation_expires_at: null
+        })
+      return true
+    }
+
+    // Every email destination sending to the rejected address stops.
+    if (
+      subscription?.contact_email_address &&
+      hash_email_address(subscription.contact_email_address) ===
+        email_address_hash
+    ) {
+      const rows = await trx(
+        'network_event_subscription_destinations as destination'
+      )
+        .join(
+          'network_event_subscriptions as subscription',
+          'subscription.network_event_subscription_id',
+          'destination.network_event_subscription_id'
         )
+        .where({
+          'subscription.contact_email_address':
+            subscription.contact_email_address,
+          'destination.delivery_channel': DELIVERY_CHANNELS.email
+        })
+        .select('destination.network_event_subscription_destination_id')
+      const destination_ids = rows.map(
+        (row) => row.network_event_subscription_destination_id
+      )
+      if (destination_ids.length) {
+        await trx('network_event_subscription_destinations')
+          .whereIn('network_event_subscription_destination_id', destination_ids)
+          .update({
+            destination_status:
+              DESTINATION_STATUSES.disabled_after_email_rejection
+          })
+        await cancel_pending_work({ db: trx, destination_ids, now })
       }
     }
-    if (!destination_ids.length) return false
-    await trx('network_event_subscription_destinations')
-      .whereIn('network_event_subscription_destination_id', destination_ids)
-      .update({
-        destination_status: DESTINATION_STATUSES.disabled_after_email_rejection
-      })
-    await cancel_pending_work({ db: trx, destination_ids, now })
     return true
   })
   req.app.locals.logger(
-    `email event ${event.type} ${is_applied ? 'disabled an email destination' : 'matched no destination'}`
+    `email event ${event.type} ${is_applied ? 'recorded a rejected address' : 'matched no sent email'}`
   )
   res.status(200).send({ is_applied })
 })
@@ -724,6 +788,15 @@ router.post(
         .forUpdate()
         .first()
       if (!subscription) refuse(404, 'confirmation not found or expired')
+      // A click from the address proves it receives mail again.
+      await trx('network_event_rejected_email_addresses')
+        .where({
+          email_address_hash: hash_email_address(
+            subscription.pending_contact_email_address ??
+              subscription.contact_email_address
+          )
+        })
+        .del()
 
       const cleared = {
         confirmation_token_hash: null,

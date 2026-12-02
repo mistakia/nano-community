@@ -313,6 +313,25 @@ describe('API /network/subscriptions', () => {
     })
   })
 
+  describe('rejected addresses', () => {
+    it('clears the record when the address confirms', async () => {
+      await knex('network_event_rejected_email_addresses').insert({
+        email_address_hash: hash_email_address(CONTACT),
+        rejection_event_type: 'email.bounced'
+      })
+      const { body } = await create()
+      const id = body.network_event_subscription.network_event_subscription_id
+      await chai
+        .request(server)
+        .post(`${BASE}/email-confirmation`)
+        .send({ confirmation_token: await confirmation_token_of(id) })
+      const row = await knex('network_event_rejected_email_addresses')
+        .where({ email_address_hash: hash_email_address(CONTACT) })
+        .first()
+      expect(row).to.equal(undefined)
+    })
+  })
+
   describe('manage-link recovery', () => {
     it('answers the same for a known and an unknown address', async () => {
       await create()
