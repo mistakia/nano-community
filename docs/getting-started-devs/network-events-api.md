@@ -11,7 +11,7 @@ nano.community watches the Nano network and records what changes about represent
 - `GET https://nano.community/api/network/events` — every event, in the order it was recorded.
 - `GET https://nano.community/api/network/conditions` — every condition that holds right now.
 
-Both are free, need no key and cache for 60 seconds. Poll no more than once a minute, and send a User-Agent that names your app, such as `my-wallet-alerts/1.2`. Some default HTTP client User-Agents are blocked.
+Both are free, need no key and cache for 60 seconds. Poll no more than once a minute, and send a User-Agent that names your app, such as `my-wallet-alerts/1.2`.
 
 ## Event Shape
 
