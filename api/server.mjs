@@ -23,6 +23,7 @@ import cache from '#api/cache.mjs'
 import db from '#db'
 import { setupCron } from '#api/cron.mjs'
 import serve_client from '#api/serve-client.mjs'
+import { redact_logged_url } from '#api/routes/network/network-event-subscriptions.mjs'
 // import sockets from './sockets'
 
 setupCron()
@@ -65,6 +66,18 @@ const networkReadLimiter = slowDown({
   maxDelayMs: 20000
 })
 
+// Stricter instance for the subscription routes that send email or reach
+// out to a webhook: create, confirmation re-send, manage-link recovery and
+// Send test.
+const subscriptionSendLimiter = slowDown({
+  keyGenerator: visitor_key,
+  skip: () => process.env.NODE_ENV === 'test',
+  windowMs: 10 * 60 * 1000,
+  delayAfter: 10,
+  delayMs: (hits, req) => (hits - req.slowDown.limit) * 1000,
+  maxDelayMs: 20000
+})
+
 const api = express()
 
 api.locals.db = db
@@ -78,6 +91,8 @@ morgan.token(
     req.ip ||
     (req.connection && req.connection.remoteAddress)
 )
+// The unsubscribe URL carries its token in the query string.
+morgan.token('url', (req) => redact_logged_url(req.originalUrl || req.url))
 api.use(morganDebug('api', 'combined'))
 
 api.enable('etag')
@@ -127,6 +142,15 @@ api.use('/api/node', routes.node)
 api.use('/api/nanodb', routes.nanodb)
 api.use('/api/nanodb-experimental', routes.nanodb_experimental)
 api.use('/api/posts', routes.posts)
+api.post(
+  [
+    '/api/network/subscriptions',
+    '/api/network/subscriptions/manage-link-recovery',
+    '/api/network/subscriptions/:network_event_subscription_id/confirmation-resend',
+    '/api/network/subscriptions/:network_event_subscription_id/destinations/:network_event_subscription_destination_id/test'
+  ],
+  subscriptionSendLimiter
+)
 api.use('/api/network', networkReadLimiter, routes.network)
 api.use('/api/github', routes.github)
 api.use('/api/auth', speedLimiter, routes.auth)

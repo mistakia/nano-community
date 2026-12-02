@@ -800,7 +800,6 @@ CREATE TABLE IF NOT EXISTS public.network_event_subscriptions (
   created_at                     timestamptz NOT NULL DEFAULT now(),
   confirmed_at                   timestamptz,
   CHECK (contact_email_address IS NOT NULL OR owner_account IS NOT NULL),
-  CHECK (pending_contact_email_address IS NULL OR contact_email_address IS NOT NULL),
   CHECK (pause_ends_at IS NULL OR subscription_status = 'paused'),
   CHECK ((confirmation_token_hash IS NULL) = (confirmation_token_encrypted IS NULL)),
   CHECK (subscription_status <> 'pending_confirmation'
