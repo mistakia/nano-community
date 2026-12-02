@@ -49,6 +49,31 @@ const PHASES_BY_KIND = {
   [NETWORK_EVENT_KINDS.occurrence]: [NETWORK_EVENT_PHASES.occurred]
 }
 
+// The groups the subscription form lists types under. A network-wide type is
+// not tied to one representative.
+export const NETWORK_EVENT_TYPE_GROUPS = {
+  representative_health: 'Representative health',
+  representative_changes: 'Representative changes',
+  network_wide: 'Network-wide'
+}
+
+// evidence_fields maps each field a type may write to its evidence to a
+// one-line meaning, published in docs/getting-started-devs/network-events-api.md
+// (a spec keeps the two equal). Times are Unix seconds unless a name ends in
+// _ms. A field marked "Ended rows only" appears only on a condition's ended row.
+const BEGAN_AT_FIELD = {
+  began_at: 'When the condition began.'
+}
+const FIRST_OBSERVATION_FIELD = {
+  first_observation:
+    'True when the condition already held as monitoring of the type started. Not news, so skip it when alerting.'
+}
+const TELEMETRY_WINDOW_FIELDS = {
+  window_start: 'Start of the telemetry window the detector judged.',
+  window_end: 'End of that window.',
+  snapshot_count: 'Telemetry snapshots in the window.'
+}
+
 // network_event_id_keys name the subject fields that make up an event's
 // identity. A key is read from the event's columns first, then its evidence.
 // An ended event reuses its began keys, so each pair is linked.
@@ -58,44 +83,82 @@ export const NETWORK_EVENT_TYPES = {
     kind: NETWORK_EVENT_KINDS.condition,
     severity: 'info',
     public: true,
-    network_event_id_keys: ['representative_account', 'began_at']
+    network_event_type_group: 'representative_changes',
+    network_event_id_keys: ['representative_account', 'began_at'],
+    evidence_fields: {
+      ...BEGAN_AT_FIELD,
+      ...TELEMETRY_WINDOW_FIELDS,
+      peer_addresses: 'Addresses the representative was seen at in the window.',
+      node_ids: 'Node ids the representative was seen on in the window.',
+      ...FIRST_OBSERVATION_FIELD
+    }
   },
   representative_peer_address_changed: {
     label: 'Peer address changed',
     kind: NETWORK_EVENT_KINDS.occurrence,
     severity: 'info',
     public: true,
+    network_event_type_group: 'representative_changes',
     network_event_id_keys: [
       'representative_account',
       'peer_address',
       'observed_at'
-    ]
+    ],
+    evidence_fields: {
+      ...TELEMETRY_WINDOW_FIELDS,
+      previous_peer_address: 'The address the representative moved from.'
+    }
   },
   representative_node_changed: {
     label: 'Node changed',
     kind: NETWORK_EVENT_KINDS.occurrence,
     severity: 'info',
     public: true,
-    network_event_id_keys: ['representative_account', 'node_id', 'observed_at']
+    network_event_type_group: 'representative_changes',
+    network_event_id_keys: ['representative_account', 'node_id', 'observed_at'],
+    evidence_fields: {
+      ...TELEMETRY_WINDOW_FIELDS,
+      previous_node_id: 'The node id the representative moved from.'
+    }
   },
   representative_version_outdated: {
     label: 'Outdated node version',
     kind: NETWORK_EVENT_KINDS.condition,
     severity: 'warning',
     public: true,
+    network_event_type_group: 'representative_health',
     network_event_id_keys: [
       'representative_account',
       'maker',
       'major_version',
       'began_at'
-    ]
+    ],
+    evidence_fields: {
+      ...BEGAN_AT_FIELD,
+      maker:
+        'Telemetry maker of the node software, whose versions are compared.',
+      major_version: 'Major version the node ran when the condition began.',
+      ...TELEMETRY_WINDOW_FIELDS,
+      settled_major_version:
+        'Major version the node ran throughout the window.',
+      majority_major_version: 'Major version most nodes of the same maker run.',
+      ...FIRST_OBSERVATION_FIELD
+    }
   },
   representative_cemented_behind: {
     label: 'Cemented behind',
     kind: NETWORK_EVENT_KINDS.condition,
     severity: 'warning',
     public: true,
-    network_event_id_keys: ['representative_account', 'began_at']
+    network_event_type_group: 'representative_health',
+    network_event_id_keys: ['representative_account', 'began_at'],
+    evidence_fields: {
+      ...BEGAN_AT_FIELD,
+      ...TELEMETRY_WINDOW_FIELDS,
+      cemented_behind:
+        'Blocks the node was behind on cementing, one value per snapshot in the window.',
+      ...FIRST_OBSERVATION_FIELD
+    }
   },
   // From the uptime detector: no RPC node lists the representative online.
   representative_offline: {
@@ -103,7 +166,14 @@ export const NETWORK_EVENT_TYPES = {
     kind: NETWORK_EVENT_KINDS.condition,
     severity: 'warning',
     public: true,
-    network_event_id_keys: ['representative_account', 'began_at']
+    network_event_type_group: 'representative_health',
+    network_event_id_keys: ['representative_account', 'began_at'],
+    evidence_fields: {
+      began_at: 'The first sample that showed the representative offline.',
+      ended_at:
+        'Ended rows only. The first sample that showed it online again.',
+      ...FIRST_OBSERVATION_FIELD
+    }
   },
   // Operator-only: the API never serves this type.
   representative_rpc_control_enabled: {
@@ -111,7 +181,14 @@ export const NETWORK_EVENT_TYPES = {
     kind: NETWORK_EVENT_KINDS.condition,
     severity: 'critical',
     public: false,
-    network_event_id_keys: ['representative_account', 'began_at']
+    network_event_type_group: 'representative_health',
+    network_event_id_keys: ['representative_account', 'began_at'],
+    evidence_fields: {
+      ...BEGAN_AT_FIELD,
+      probed_at: 'When the addresses were probed.',
+      addresses: 'Each probed address with its probe result.',
+      ...FIRST_OBSERVATION_FIELD
+    }
   },
   // The remaining types come from the network observer, which sees them on
   // the wire: no table or RPC call shows them.
@@ -120,14 +197,37 @@ export const NETWORK_EVENT_TYPES = {
     kind: NETWORK_EVENT_KINDS.condition,
     severity: 'warning',
     public: true,
-    network_event_id_keys: ['representative_account', 'began_at']
+    network_event_type_group: 'representative_health',
+    network_event_id_keys: ['representative_account', 'began_at'],
+    evidence_fields: {
+      began_at:
+        'Start of the silence: the last vote, or when observation began if no vote was seen.',
+      last_vote_at:
+        'The last vote seen before the silence, null when none was seen.',
+      observing_since: 'When the observer started watching.',
+      threshold_minutes: 'Minutes of silence that begin the condition.',
+      reason: 'Ended rows only. voted, left_principal_set or fell_behind.',
+      not_voting_seconds:
+        'Ended rows only, when reason is voted. How long the silence lasted.',
+      confirmed_at:
+        'Ended rows only, when reason is voted. When sustained voting confirmed the recovery.'
+    }
   },
   node_hosts_multiple_representatives: {
     label: 'Node hosts several representatives',
     kind: NETWORK_EVENT_KINDS.condition,
     severity: 'info',
     public: true,
-    network_event_id_keys: ['node_id', 'began_at']
+    network_event_type_group: 'network_wide',
+    network_event_id_keys: ['node_id', 'began_at'],
+    evidence_fields: {
+      ...BEGAN_AT_FIELD,
+      peer_address: 'The address of the node.',
+      representative_accounts: 'The representatives the node voted for.',
+      settle_minutes: 'Minutes the grouping had to hold before it counted.',
+      remaining_representative_accounts:
+        'Ended rows only. The representatives the node still votes for.'
+    }
   },
   // Each further block on a forked root is its own occurrence.
   block_fork_detected: {
@@ -135,7 +235,19 @@ export const NETWORK_EVENT_TYPES = {
     kind: NETWORK_EVENT_KINDS.occurrence,
     severity: 'warning',
     public: true,
-    network_event_id_keys: ['root', 'block_hash']
+    network_event_type_group: 'network_wide',
+    network_event_id_keys: ['root', 'block_hash'],
+    evidence_fields: {
+      root: 'The root both blocks were published for.',
+      block_hash: 'The block that forked the root.',
+      prior_block_hashes: 'Blocks already seen on the root.',
+      account: 'The account of the forking block.',
+      previous: 'The previous block named by the forking block.',
+      representative: 'The representative named by the forking block.',
+      is_epoch: 'True when the forking block is an epoch block.',
+      peer_port: 'The port of the peer that published it.',
+      received_at_ms: 'When the block was received.'
+    }
   },
   // critical when both votes are final, warning otherwise.
   representative_votes_conflicting: {
@@ -143,12 +255,22 @@ export const NETWORK_EVENT_TYPES = {
     kind: NETWORK_EVENT_KINDS.occurrence,
     severity: 'warning',
     public: true,
+    network_event_type_group: 'representative_health',
     network_event_id_keys: [
       'representative_account',
       'root',
       'conflicting_block_hashes',
       'is_final'
-    ]
+    ],
+    evidence_fields: {
+      root: 'The root both votes were for.',
+      is_final: 'True when both votes are final.',
+      vote_timestamp_ms: 'The timestamp both votes carry.',
+      conflicting_block_hashes: 'The two blocks voted for, sorted.',
+      first_vote:
+        'The first vote seen: block_hash, vote_hash, peer_address and received_at_ms.',
+      second_vote: 'The second vote seen, in the same shape.'
+    }
   },
   // Operator-only: a peer's invalid signatures are as likely a decoding gap
   // on our side as misbehavior, so they are checked before anything is shown.
@@ -157,7 +279,16 @@ export const NETWORK_EVENT_TYPES = {
     kind: NETWORK_EVENT_KINDS.occurrence,
     severity: 'warning',
     public: false,
-    network_event_id_keys: ['peer_address', 'window_began_at']
+    network_event_type_group: 'network_wide',
+    network_event_id_keys: ['peer_address', 'window_began_at'],
+    evidence_fields: {
+      window_began_at: 'Start of the window the signatures are grouped in.',
+      window_minutes: 'Length of the window.',
+      invalid_signature_count:
+        'Invalid signatures from the peer in the window.',
+      message_types: 'Count of invalid signatures per message type.',
+      signer_public_keys: 'Up to 10 distinct signer keys seen.'
+    }
   }
 }
 

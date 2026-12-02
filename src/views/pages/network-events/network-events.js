@@ -15,21 +15,15 @@ import {
   PUBLIC_NETWORK_EVENT_TYPES,
   get_network_event_type
 } from '#common/network-event-types.mjs'
+import { format_network_event_title } from '#common/format-network-event-title.mjs'
 
 import './network-events.styl'
 
 const PAGE_SIZE = 25
 const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 
-const PHASE_LABELS = {
-  began: 'began',
-  ended: 'ended',
-  occurred: ''
-}
-
 const NetworkEventRow = ({ network_event }) => {
   const [expanded, set_expanded] = useState(false)
-  const event_type = get_network_event_type(network_event.network_event_type)
   const account = network_event.representative_account
   const is_first_observation = Boolean(
     network_event.evidence?.first_observation
@@ -46,8 +40,7 @@ const NetworkEventRow = ({ network_event }) => {
           label={network_event.severity}
         />
         <div className='network-event__title'>
-          {event_type ? event_type.label : network_event.network_event_type}{' '}
-          {PHASE_LABELS[network_event.network_event_phase]}
+          {format_network_event_title(network_event)}
           {is_first_observation && (
             <span className='network-event__first-observation'>
               present when monitoring began
