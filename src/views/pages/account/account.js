@@ -10,6 +10,9 @@ import FilterNoneIcon from '@mui/icons-material/FilterNone'
 import IconButton from '@mui/material/IconButton'
 import copy from 'copy-text-to-clipboard'
 import Tooltip from '@mui/material/Tooltip'
+import Button from '@mui/material/Button'
+import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone'
+import { Link } from 'react-router-dom'
 
 import RepresentativeTelemetryChart from '@components/representative-telemetry-chart'
 import RepresentativeDelegators from '@components/representative-delegators'
@@ -27,6 +30,10 @@ import AccountActivityCalendar from '@components/account-activity-calendar'
 
 import Seo from '@components/seo'
 import PageNavigation from '@components/page-navigation'
+import {
+  are_subscriptions_open,
+  subscription_form_path
+} from '@core/network-event-subscriptions'
 
 import './account.styl'
 
@@ -89,6 +96,18 @@ export default function AccountPage({
       <div className='account__container'>
         <div className='account__alias'>
           <h1>{account.alias}</h1>
+          {Boolean(account.representative) && are_subscriptions_open && (
+            <Button
+              variant='outlined'
+              size='small'
+              component={Link}
+              to={subscription_form_path({
+                representative_account: account.account
+              })}
+              startIcon={<NotificationsNoneIcon />}>
+              Get alerts
+            </Button>
+          )}
         </div>
         <div className='account__head'>
           <div className='account__section account__address'>

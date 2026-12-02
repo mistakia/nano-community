@@ -34,6 +34,24 @@ const NetworkEventsPage = lazy_page(
       /* webpackChunkName: "page-network-events" */ '@pages/network-events'
     )
 )
+const NetworkEventSubscriptionsPage = lazy_page(
+  () =>
+    import(
+      /* webpackChunkName: "page-network-event-subscriptions" */ '@pages/network-event-subscriptions'
+    )
+)
+const NetworkEventSubscriptionsFindPage = lazy_page(
+  () =>
+    import(
+      /* webpackChunkName: "page-network-event-subscriptions-find" */ '@pages/network-event-subscriptions-find'
+    )
+)
+const NetworkEventSubscriptionsManagePage = lazy_page(
+  () =>
+    import(
+      /* webpackChunkName: "page-network-event-subscriptions-manage" */ '@pages/network-event-subscriptions-manage'
+    )
+)
 const LabelPage = lazy_page(
   () => import(/* webpackChunkName: "page-label" */ '@pages/label')
 )
@@ -77,6 +95,9 @@ const ROUTES = [
   ['/representatives', RepresentativesPage],
   ['/telemetry', TelemetryPage],
   ['/network-events', NetworkEventsPage],
+  ['/network-events/subscriptions/new', NetworkEventSubscriptionsPage],
+  ['/network-events/subscriptions/find', NetworkEventSubscriptionsFindPage],
+  ['/network-events/subscriptions/manage', NetworkEventSubscriptionsManagePage],
   ['/labels/:label', LabelPage, LabelPageWrapper],
   ['/404.html', NotFoundPage]
 ]

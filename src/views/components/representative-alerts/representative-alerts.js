@@ -12,8 +12,14 @@ import Chip from '@mui/material/Chip'
 import Tooltip from '@mui/material/Tooltip'
 import Skeleton from '@mui/material/Skeleton'
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord'
+import IconButton from '@mui/material/IconButton'
+import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone'
 
 import { timeago } from '@core/utils'
+import {
+  are_subscriptions_open,
+  subscription_form_path
+} from '@core/network-event-subscriptions'
 import { REPRESENTATIVE_CEMENTED_BEHIND_BLOCKS } from '#common/network-event-types.mjs'
 
 import './representative-alerts.styl'
@@ -97,6 +103,19 @@ export default class RepresentativeAlerts extends React.Component {
                         {row.account.alias ||
                           `${row.account.account.slice(0, 15)}...`}
                       </Link>
+                      {are_subscriptions_open && (
+                        <Tooltip title='Get alerts for this representative'>
+                          <IconButton
+                            size='small'
+                            className='rep__alert-bell'
+                            component={Link}
+                            to={subscription_form_path({
+                              representative_account: row.account.account
+                            })}>
+                            <NotificationsNoneIcon fontSize='small' />
+                          </IconButton>
+                        </Tooltip>
+                      )}
                     </TableCell>
                     <TableCell>
                       <Tooltip title={getTooltipText(row.type)}>
