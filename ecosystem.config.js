@@ -32,6 +32,23 @@ module.exports = {
       max_memory_restart: '1G',
       // time to save state and drain the spool on stop
       kill_timeout: 15000
+    },
+    {
+      // Network event subscription delivery. No file watch: a deploy
+      // restarts it by name.
+      name: 'network-event-delivery',
+      script: 'network-event-delivery.mjs',
+      watch: false,
+      env_production: {
+        NODE_ENV: 'production',
+        SOPS_AGE_KEY_FILE,
+        BASE_API_URL: 'https://base.tint.space',
+        BASE_MACHINE_SLUG: 'nano-community'
+      },
+      max_memory_restart: '512M',
+      // time for an in-flight cycle to finish its sends (each webhook times
+      // out after 10 s; emails send one after another)
+      kill_timeout: 120000
     }
   ]
 }
