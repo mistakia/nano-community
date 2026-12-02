@@ -41,7 +41,19 @@ export const post_webhook = async ({
   timeout_ms = WEBHOOK_TIMEOUT_MS
 }) => {
   const started_at_ms = Date.now()
-  const resolved = await resolve_address({ webhook_url })
+  // The 10 s covers name resolution too, so a slow DNS server cannot hold a
+  // send past it.
+  let resolve_timer
+  const resolved = await Promise.race([
+    resolve_address({ webhook_url }),
+    new Promise((resolve, reject) => {
+      resolve_timer = setTimeout(
+        () => reject(new Error(`timed out after ${timeout_ms} ms resolving`)),
+        timeout_ms
+      )
+    })
+  ]).finally(() => clearTimeout(resolve_timer))
+  const remaining_ms = Math.max(1, timeout_ms - (Date.now() - started_at_ms))
   const pinned_lookup = (hostname, options, callback) => {
     if (options?.all) return callback(null, resolved.addresses)
     const [first] = resolved.addresses
@@ -75,7 +87,7 @@ export const post_webhook = async ({
     })
     const timer = setTimeout(() => {
       request.destroy(new Error(`timed out after ${timeout_ms} ms`))
-    }, timeout_ms)
+    }, remaining_ms)
 
     request.on('response', (response) => {
       let received_bytes = 0

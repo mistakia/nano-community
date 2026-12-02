@@ -169,6 +169,15 @@ describe('webhook sending', () => {
     expect(timed_out.error).to.match(/timed out/)
   })
 
+  it('counts a slow name resolution against the timeout', async () => {
+    const slow = await send({
+      timeout_ms: 200,
+      resolve_address: () => new Promise(() => {})
+    })
+    expect(slow.outcome).to.equal('failed')
+    expect(slow.error).to.match(/timed out/)
+  })
+
   it('treats a 301 as a failure and does not follow it', async () => {
     redirect_target_hits = 0
     respond = (req, res) =>
