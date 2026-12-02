@@ -595,7 +595,7 @@ const SUBSCRIPTION_FIELDS = [
   {
     name: 'network_event_types',
     message:
-      'Event types, comma-separated (see https://nano.community/docs/getting-started-devs/network-events-api):'
+      'Event types, comma-separated (see https://nano.community/getting-started-devs/network-events-api):'
   },
   {
     name: 'include_condition_ended_events',
