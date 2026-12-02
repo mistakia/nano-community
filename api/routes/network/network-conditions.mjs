@@ -1,7 +1,7 @@
 import express from 'express'
 
 import { epoch_seconds_sql } from '#libs-server/epoch-seconds.mjs'
-import { select_public_network_events } from './network-events.mjs'
+import select_public_network_events from '#libs-server/network-events/select-public-network-events.mjs'
 
 const router = express.Router()
 

@@ -1,6 +1,6 @@
 import express from 'express'
 
-import { epoch_seconds_sql } from '#libs-server/epoch-seconds.mjs'
+import select_public_network_events from '#libs-server/network-events/select-public-network-events.mjs'
 
 import {
   NETWORK_EVENT_SEVERITIES,
@@ -15,37 +15,12 @@ const CACHE_SECONDS = 60
 const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 const NETWORK_EVENT_ID_RE = /^[0-9a-f]{64}$/
 
-export const NETWORK_EVENT_COLUMNS = [
-  'network_event_sequence',
-  'network_event_id',
-  'network_event_condition_id',
-  'network_event_type',
-  'network_event_phase',
-  'severity',
-  'representative_account',
-  'peer_address',
-  'node_id',
-  'evidence'
-]
-
 const parse_non_negative_integer = (value, fallback) => {
   if (value === undefined) return fallback
   if (typeof value !== 'string') return null
   const parsed = Number(value)
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null
 }
-
-// Only public types are ever selected: operator-only events stay in the
-// database and no route or filter can reach them.
-export const select_public_network_events = (db) =>
-  db('network_events')
-    .select(NETWORK_EVENT_COLUMNS)
-    // The response keeps epoch-seconds observed_at and recorded_at
-    .select(
-      db.raw(epoch_seconds_sql('network_events.observed_at', 'observed_at')),
-      db.raw(epoch_seconds_sql('network_events.recorded_at', 'recorded_at'))
-    )
-    .whereIn('network_event_type', PUBLIC_NETWORK_EVENT_TYPES)
 
 router.get('/', async (req, res) => {
   const { logger, cache, db } = req.app.locals
