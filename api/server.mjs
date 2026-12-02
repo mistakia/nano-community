@@ -52,6 +52,18 @@ const siteEventsLimiter = slowDown({
   delayMs: (hits, req) => (hits - req.slowDown.limit) * 500,
   maxDelayMs: 20000
 })
+// Separate instance for the public network reads, so an abusive poller is
+// slowed without touching auth or site events. A poller at the documented
+// once a minute sends 10 requests per window, far below the limit.
+const networkReadLimiter = slowDown({
+  keyGenerator: visitor_key,
+  // the network API suites read the routes many times in one run
+  skip: () => process.env.NODE_ENV === 'test',
+  windowMs: 10 * 60 * 1000,
+  delayAfter: 120,
+  delayMs: (hits, req) => (hits - req.slowDown.limit) * 500,
+  maxDelayMs: 20000
+})
 
 const api = express()
 
@@ -115,7 +127,7 @@ api.use('/api/node', routes.node)
 api.use('/api/nanodb', routes.nanodb)
 api.use('/api/nanodb-experimental', routes.nanodb_experimental)
 api.use('/api/posts', routes.posts)
-api.use('/api/network', routes.network)
+api.use('/api/network', networkReadLimiter, routes.network)
 api.use('/api/github', routes.github)
 api.use('/api/auth', speedLimiter, routes.auth)
 api.use('/api/accounts', routes.accounts)
