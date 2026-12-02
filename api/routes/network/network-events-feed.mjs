@@ -2,6 +2,7 @@ import express from 'express'
 
 import config from '#config'
 import select_public_network_events from '#libs-server/network-events/select-public-network-events.mjs'
+import load_alias_by_account from '#libs-server/network-events/load-alias-by-account.mjs'
 
 import {
   NETWORK_EVENT_SEVERITIES,
@@ -9,7 +10,8 @@ import {
 } from '#common/network-event-types.mjs'
 import {
   format_network_event_title,
-  format_network_event_evidence_lines
+  format_network_event_evidence_lines,
+  format_network_event_representative_name
 } from '#common/format-network-event-title.mjs'
 
 const router = express.Router()
@@ -46,6 +48,17 @@ const to_rfc3339 = (epoch_seconds) =>
 const item_id = ({ network_event_id }) =>
   `urn:nano-community:network-event:${network_event_id}`
 
+// "Nano Charts — Offline began", so a feed reader's list names the
+// representative. A network-wide event keeps the bare title.
+const item_title = ({ network_event, alias_by_account }) => {
+  const title = format_network_event_title(network_event)
+  const name = format_network_event_representative_name({
+    representative_account: network_event.representative_account,
+    alias: alias_by_account[network_event.representative_account?.trim()]
+  })
+  return name ? `${name} — ${title}` : title
+}
+
 const item_text = (network_event) =>
   [
     ...(network_event.representative_account
@@ -54,7 +67,12 @@ const item_text = (network_event) =>
     ...format_network_event_evidence_lines(network_event)
   ].join('\n')
 
-const render_atom = ({ network_events, self_url, site_url }) => {
+const render_atom = ({
+  network_events,
+  alias_by_account,
+  self_url,
+  site_url
+}) => {
   const updated = network_events.length
     ? to_rfc3339(network_events[0].observed_at)
     : new Date().toISOString().replace(/\.\d+Z$/, 'Z')
@@ -62,7 +80,7 @@ const render_atom = ({ network_events, self_url, site_url }) => {
   const entries = network_events.map(
     (network_event) => `  <entry>
     <id>${xml_text(item_id(network_event))}</id>
-    <title>${xml_text(format_network_event_title(network_event))}</title>
+    <title>${xml_text(item_title({ network_event, alias_by_account }))}</title>
     <link rel="alternate" href="${page_url}"/>
     <updated>${to_rfc3339(network_event.observed_at)}</updated>
     <category term="${xml_text(network_event.network_event_type)}"/>
@@ -81,7 +99,12 @@ ${entries.join('\n')}${entries.length ? '\n' : ''}</feed>
 `
 }
 
-const render_json_feed = ({ network_events, self_url, site_url }) => ({
+const render_json_feed = ({
+  network_events,
+  alias_by_account,
+  self_url,
+  site_url
+}) => ({
   version: 'https://jsonfeed.org/version/1.1',
   title: FEED_TITLE,
   home_page_url: `${site_url}/network-events`,
@@ -89,7 +112,7 @@ const render_json_feed = ({ network_events, self_url, site_url }) => ({
   items: network_events.map((network_event) => ({
     id: item_id(network_event),
     url: `${site_url}/network-events`,
-    title: format_network_event_title(network_event),
+    title: item_title({ network_event, alias_by_account }),
     content_text: item_text(network_event),
     date_published: to_rfc3339(network_event.observed_at),
     date_modified: to_rfc3339(network_event.observed_at),
@@ -156,11 +179,25 @@ const handle_feed = (format) => async (req, res) => {
       if (severity) query.where('network_events.severity', severity)
 
       const network_events = await query
+      const alias_by_account = await load_alias_by_account({
+        db,
+        network_events
+      })
       body =
         format === 'atom'
-          ? render_atom({ network_events, self_url, site_url })
+          ? render_atom({
+              network_events,
+              alias_by_account,
+              self_url,
+              site_url
+            })
           : JSON.stringify(
-              render_json_feed({ network_events, self_url, site_url })
+              render_json_feed({
+                network_events,
+                alias_by_account,
+                self_url,
+                site_url
+              })
             )
       cache.set(cache_key, body, CACHE_SECONDS)
     }

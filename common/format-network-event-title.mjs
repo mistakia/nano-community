@@ -26,6 +26,18 @@ export const format_network_event_title = ({
   return suffix ? `${label} ${suffix}` : label
 }
 
+// The representative an event is about, as an alert subject or feed title
+// names it: its alias, else a shortened account. Null for a network-wide
+// event.
+export const format_network_event_representative_name = ({
+  representative_account,
+  alias
+}) => {
+  const account = representative_account?.trim()
+  if (!account) return null
+  return alias || `${account.slice(0, 11)}…${account.slice(-6)}`
+}
+
 const format_utc = (milliseconds) =>
   `${new Date(milliseconds).toISOString().slice(0, 19).replace('T', ' ')} UTC`
 

@@ -1,5 +1,6 @@
 import {
   format_network_event_evidence_lines,
+  format_network_event_representative_name,
   format_network_event_title
 } from '#common/format-network-event-title.mjs'
 import {
@@ -25,9 +26,6 @@ const escape_html = (value) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
-
-const short_account = (account) =>
-  `${account.slice(0, 11)}…${account.slice(-6)}`
 
 const SEVERITY_COLORS = {
   info: '#5a6b7b',
@@ -60,7 +58,10 @@ const describe_event = ({ network_event, alias_by_account }) => {
   return {
     severity: network_event.severity,
     title: format_network_event_title(network_event),
-    subject_name: account ? alias || short_account(account) : null,
+    subject_name: format_network_event_representative_name({
+      representative_account: account,
+      alias
+    }),
     representative: account
       ? alias
         ? `${alias} (${account})`

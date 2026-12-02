@@ -50,7 +50,13 @@ const run_cycle = async () => {
     }
   } while (enqueued.network_event_count === ENQUEUE_BATCH_SIZE)
 
-  const processed = await process_network_event_deliveries({ db, now, senders })
+  // A fresh time for the sends: enqueue can take a while catching up, and the
+  // claim leases and sent_at must start when the send pass does.
+  const processed = await process_network_event_deliveries({
+    db,
+    now: new Date(),
+    senders
+  })
   if (has_activity(processed)) {
     log(JSON.stringify({ type: 'process', ...processed }))
   }

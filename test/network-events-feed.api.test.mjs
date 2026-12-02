@@ -94,6 +94,8 @@ describe('API /network events feeds', () => {
   before(async () => {
     await mochaGlobalSetup()
     await knex('network_events').del()
+    await knex('accounts').whereIn('account', [REP_A, REP_B]).del()
+    await knex('accounts').insert({ account: REP_B, alias: 'Rep <B>' })
     await insert_network_events({
       network_events: [...PUBLIC_EVENTS, OPERATOR_ONLY_EVENT]
     })
@@ -103,6 +105,7 @@ describe('API /network events feeds', () => {
 
   after(async () => {
     await knex('network_events').del()
+    await knex('accounts').whereIn('account', [REP_A, REP_B]).del()
     cache.flushAll()
   })
 
@@ -136,6 +139,17 @@ describe('API /network events feeds', () => {
     expect(feed.items[0].url).to.equal('https://nano.community/network-events')
     expect(feed.items[0].date_published).to.equal('1970-01-01T00:16:43Z')
     expect(feed.items[0].title).to.be.a('string').with.length.above(0)
+  })
+
+  it('names the representative in each item title', async () => {
+    const feed = JSON.parse((await get_feed('json')).body)
+    const titles = feed.items.map(({ title }) => title)
+    expect(titles[0]).to.equal(
+      `${REP_A.slice(0, 11)}…${REP_A.slice(-6)} — Cemented behind began`
+    )
+    expect(titles[3]).to.match(/^Rep <B> — /)
+    const atom = (await get_feed('atom')).body
+    expect(atom).to.include('<title>Rep &lt;B&gt; — ')
   })
 
   it('filters by type, representative and severity', async () => {

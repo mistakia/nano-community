@@ -15,6 +15,7 @@ import {
 } from '#common/network-event-subscriptions.mjs'
 
 import { SEND_OUTCOMES } from './process-network-event-deliveries.mjs'
+import load_alias_by_account from '#libs-server/network-events/load-alias-by-account.mjs'
 
 // Sends one email through Resend's REST API with fetch; no SDK. The
 // Idempotency-Key is the batch or account email id, so a retry within Resend's
@@ -112,22 +113,6 @@ const permanent_failure = (error) => ({
   outcome: SEND_OUTCOMES.permanent_failure,
   error
 })
-
-const load_alias_by_account = async ({ db, network_events }) => {
-  const accounts = [
-    ...new Set(
-      network_events
-        .map((network_event) => network_event.representative_account?.trim())
-        .filter(Boolean)
-    )
-  ]
-  if (!accounts.length) return {}
-  const rows = await db('accounts')
-    .whereIn('account', accounts)
-    .whereNotNull('alias')
-    .select('account', 'alias')
-  return Object.fromEntries(rows.map((row) => [row.account.trim(), row.alias]))
-}
 
 const SYSTEM_ACCOUNT_EMAIL_KINDS = [
   ACCOUNT_EMAIL_KINDS.webhook_created,
