@@ -178,3 +178,24 @@ nano-community pledge <issue_id> <amount_xno> <npub>
 ```
 
 `bind-nostr-key` signs a statement that your nano account controls the nostr key `npub`. Paste the printed tag on the board's [account page](/roadmap/account). `pledge` signs a promise to pay `amount_xno` to whoever completes the task `issue_id`, the task's 64-character event id, with `npub` as the pledging nostr key. Paste the printed tags on the task's page.
+
+### Network Event Subscriptions
+
+A Nano account can own [network event subscriptions](/getting-started-devs/network-events-api), which send matching network events by email or signed webhook. These commands manage them by signing with the account key, so no Turnstile check or manage link is needed. They need a CLI version after 0.9.0.
+
+```bash
+nano-community subscriptions create
+nano-community subscriptions list
+nano-community subscriptions update <network_event_subscription_id>
+nano-community subscriptions delete <network_event_subscription_id>
+nano-community subscriptions claim <network_event_subscription_id>
+```
+
+- `create` prompts for the representative accounts (comma-separated, blank for every one), the event types, whether to also send when a condition ends, a contact email address (blank for none), an email cadence (`each_event`, `hourly_digest` or `daily_digest`, blank for no email), and webhook URLs (comma-separated, blank for none). A subscription with an email destination needs a contact email address, which is confirmed by email.
+- `create` prints the subscription, then prints the management token and each webhook signing secret once, on standard error. Store them at once. nano.community cannot show them again.
+- `list` prints the subscriptions the account owns.
+- `update` asks for the same filters, the contact email address and a status of `active` or `paused`. A blank answer keeps the field. It does not change destinations, which the management token controls through the API or the manage page.
+- `delete` deletes the subscription and its destinations.
+- `claim` makes the account the owner of a subscription made on the web. It asks for the management token, the part of the manage link after `#`, at a hidden prompt, and sends it in a header so it is never part of the signed message.
+
+Event types are checked by the server, and the valid ones are in the [Network Events API](/getting-started-devs/network-events-api). An account may own up to 20 subscriptions.

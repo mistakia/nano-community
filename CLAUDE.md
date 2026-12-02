@@ -151,6 +151,11 @@ A subscription is a standing request: filters (types, up to 25 representatives o
 - **API:** `api/routes/network/network-event-subscriptions.mjs` under `/api/network/subscriptions`. Unsigned creates need Turnstile and a contact email; the management token travels in the `Network-Event-Subscription-Token` header and is matched by hash. `POST /signed` takes the five signed actions, with digest replay protection in `accepted_community_request_digests`. `POST /email-events` takes Resend's signed bounces ahead of the JSON parser. The CLI has `subscriptions create|list|update|delete|claim`.
 - **Secrets:** tokens are stored as a SHA-256 hash for matching plus keyring ciphertext for rendering into emails. Webhook signing secrets and pending recovery addresses are keyring ciphertext too. The keyring is `network_event_delivery.webhook_signing_secret_encryption_keys`; to rotate, add a key and name it current, and the worker re-encrypts every row hourly before the old key is dropped.
 - **Config:** `network_event_delivery` in `config.sample.js` lists every key.
+- **Pages:** `/network-events/subscriptions/new` (the form), `/find` (manage-link recovery) and `/manage`. The manage page reads the subscription, token, confirmation and unsubscribe values from the URL fragment, built by `build_manage_url` in `common/network-event-subscriptions.mjs`, so tokens stay out of server and CDN logs.
+- **Feeds:** `api/routes/network/network-events-feed.mjs` serves `/api/network/events-feed.atom` and `.json` over `select_public_network_events`, with item ids `urn:nano-community:network-event:<network_event_id>`.
+- **Logs:** `pm2 logs network-event-delivery`. Lines never carry an address, a webhook URL or a token.
+- **Deploy:** restart the app after a deploy that changes its libs or `common/`, as in Deploy step 3.
+- **Docs:** `docs/getting-started-devs/network-events-api.md` and `docs/cli.md` document the subscription API, webhooks, email and feeds. Change them with any route, field or cadence.
 
 ## Representative Power Readings
 

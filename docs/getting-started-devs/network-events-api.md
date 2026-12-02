@@ -219,6 +219,162 @@ nano.community asks several Nano nodes every 5 minutes which representatives are
 3. For each `began` row without `first_observation` on an account you watch, send an offline alert. For each `ended` row, send a recovery alert. Key your alert state by `network_event_condition_id`, so a condition seen in both the start-up read and the feed alerts once.
 4. If `uptime_detector` coverage in `/api/network/conditions` is more than 15 minutes old, tell your users that offline monitoring is paused.
 
+## Subscriptions
+
+A subscription tells nano.community to send you matching events, so you need no poller. It holds filters plus where to send:
+
+- `representative_accounts`: up to 25 `nano_` accounts, or null for every representative, including ones that appear later.
+- `network_event_types`: one or more public types from the table above.
+- `include_condition_ended_events`: true by default. Set it false to skip `ended` rows.
+- `destinations`: at most one email destination and up to three webhook destinations.
+
+A subscription with a contact email address delivers nothing until its owner clicks the confirmation link in the email, which expires after 24 hours. `began` rows with `first_observation` never match.
+
+Create one on the web at [nano.community/network-events/subscriptions/new](/network-events/subscriptions/new). A bot creates one with a signed request, described below. Each message sent for a subscription is an alert.
+
+Matching follows one rule for every channel. An event must have a type the subscription lists. When the subscription lists representatives, an event that carries a `representative_account` must name one of them. The network-wide types `block_fork_detected` and `node_hosts_multiple_representatives` carry no `representative_account`, so they pass any representative filter.
+
+Changing filters affects only events recorded afterwards. Pausing a subscription or destination cancels what it had pending, and resuming does not replay it.
+
+## Webhooks
+
+A webhook destination receives a signed `POST` with a JSON body for each matching event:
+
+```json
+{
+  "type": "network_event",
+  "network_event": {
+    "network_event_sequence": 48211,
+    "network_event_id": "6f1c…",
+    "network_event_type": "representative_offline",
+    "...": "the same shape as the event feed"
+  }
+}
+```
+
+`type` is `network_event` for a real event and `network_event_test` for a test delivery, which carries a sample `representative_offline` event. Branch on `type` and ignore values you do not know.
+
+The webhook URL must be `https` on port 443, with no credentials, outside `nano.community`, and must resolve only to public addresses. Redirects are not followed. Your endpoint should answer with any 2xx status within 10 seconds.
+
+### Verifying the Signature
+
+Every request carries the [Standard Webhooks](https://www.standardwebhooks.com) headers:
+
+- `webhook-id`: the delivery id, the same on every retry of one delivery.
+- `webhook-timestamp`: Unix seconds when the attempt was signed.
+- `webhook-signature`: one or more space-separated signatures, each `v1,<base64 HMAC-SHA256>`.
+
+Verify the raw request body with a Standard Webhooks library for your language, and give it the signing secret, which starts with `whsec_`. The secret is shown once, when the webhook is created or rotated. Reject a request whose timestamp is more than 5 minutes from your clock.
+
+A Node sketch with the `standardwebhooks` package:
+
+```js
+import { Webhook } from 'standardwebhooks'
+
+const webhook = new Webhook(process.env.NANO_COMMUNITY_WEBHOOK_SECRET)
+
+// raw_body is the unparsed request body string, headers the request headers
+const { type, network_event } = webhook.verify(raw_body, headers)
+if (type === 'network_event') handle(network_event)
+```
+
+`verify` throws when the signature or timestamp is wrong. Without a library, compute `HMAC-SHA256` over `<webhook-id>.<webhook-timestamp>.<raw body>` with the base64-decoded part of the secret after `whsec_`, and compare it with each `v1` signature.
+
+### Test and Rotate
+
+- **Send test** posts a `network_event_test` delivery and returns the response status and duration. It is limited to one per destination every 10 seconds.
+- **Rotate secret** mints a new secret. For the next 24 hours each request carries two signatures, the new secret first and the old second, so a consumer holding either one verifies. Switch your consumer to the new secret within that time.
+
+### Retries and Disabling
+
+- A delivery that fails, by a non-2xx answer, a timeout or a refused address, is retried after 1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours, 12 hours and 24 hours. After the last retry it is abandoned.
+- A destination with no success for 3 days is disabled. nano.community emails the contact email address, if there is one. Re-enable it from the manage page or the API.
+- Delivery is at least once. Dedupe on `webhook-id`, or on `network_event_id`.
+- A disabled destination, an abandoned delivery or a paused subscription leaves a gap. Close it through the cursor: keep the `network_event_sequence` of the last event you handled and read `/api/network/events?after=<cursor>` to catch up. Use `/api/network/conditions` to learn which conditions are open now.
+
+## Email
+
+An email destination sends to the subscription's contact email address, at one of three cadences:
+
+- `each_event`: at most one email every 15 minutes.
+- `hourly_digest`: one email at the top of each hour.
+- `daily_digest`: one email a day at 14:00 UTC.
+
+Email holds a `began` row for a 15-minute hold-down plus a few minutes for detector lag. A condition that ends within 15 minutes of beginning sends nothing, and neither does its `ended` row. Occurrences send on arrival. Webhooks have no hold-down.
+
+Every email carries a link to manage the subscription, a link to pause it for 24 hours, and an unsubscribe link. The unsubscribe link and the `List-Unsubscribe` header remove the email destination. A permanent bounce or a spam complaint disables it. Changing the contact email address to one that confirms re-enables it.
+
+An address receives at most 3 account emails (confirmations, re-sends and manage-link recovery) in 24 hours, and at most 5 subscriptions.
+
+## Feeds
+
+Two feeds carry the 50 newest public events, for a reader or a stock RSS bridge into Discord or Telegram:
+
+- `GET https://nano.community/api/network/events-feed.atom`
+- `GET https://nano.community/api/network/events-feed.json`, in JSON Feed 1.1.
+
+Both take the `network_event_type`, `representative_account` and `severity` filters of the event feed, and cache for 60 seconds. Each item's id is `urn:nano-community:network-event:<network_event_id>`.
+
+## Subscription API
+
+All routes sit under `https://nano.community/api/network/subscriptions`. Bodies are JSON. A route that acts on one subscription takes its management token in the `Network-Event-Subscription-Token` header, not `Authorization`. A wrong token and an unknown id both return 404.
+
+Creation needs a contact email address and a Cloudflare Turnstile token, so it is meant for the web page. A bot signs its requests instead.
+
+| Route                                                      | Needs                | Does                                                                                         |
+| ---------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------- |
+| `POST /`                                                   | Turnstile            | Creates a subscription. Returns the subscription, `management_token` and webhook secrets.    |
+| `POST /manage-link-recovery`                               | Turnstile            | Emails new manage links for an `email_address`. The answer never says whether any exist.     |
+| `POST /<id>/confirmation-resend`                           | Token and Turnstile  | Sends the pending confirmation again, at most once a minute.                                 |
+| `POST /email-confirmation`                                 | `confirmation_token` | Confirms a subscription or a changed contact email address.                                  |
+| `POST /email-unsubscribe`                                  | Unsubscribe token    | Removes the email destination. The token is in the `token` query parameter or the form body. |
+| `GET /estimate`                                            | None                 | Returns `alert_count` and `alerts_per_week` over the last 30 days for the filters.           |
+| `GET /<id>`                                                | Token                | Returns the subscription, its destinations and recent deliveries.                            |
+| `PATCH /<id>`                                              | Token                | Changes filters, the contact email address, or `subscription_status` (`active`, `paused`).   |
+| `DELETE /<id>`                                             | Token                | Deletes the subscription.                                                                    |
+| `POST /<id>/destinations`                                  | Token                | Adds a destination, within the caps.                                                         |
+| `PATCH /<id>/destinations/<destination_id>`                | Token                | Pauses, resumes or re-enables, and changes `email_cadence` or `webhook_url`.                 |
+| `DELETE /<id>/destinations/<destination_id>`               | Token                | Removes a destination. Removing the last one deletes the subscription.                       |
+| `POST /<id>/destinations/<destination_id>/test`            | Token                | Sends a test delivery.                                                                       |
+| `POST /<id>/destinations/<destination_id>/secret-rotation` | Token                | Rotates the signing secret, with 24 hours of dual signatures.                                |
+| `POST /signed`                                             | Signed message       | Acts for a Nano account, below.                                                              |
+
+A create body looks like this:
+
+```json
+{
+  "representative_accounts": ["nano_3…"],
+  "network_event_types": ["representative_offline"],
+  "include_condition_ended_events": true,
+  "contact_email_address": "you@example.com",
+  "destinations": [
+    { "delivery_channel": "email", "email_cadence": "each_event" },
+    { "delivery_channel": "webhook", "webhook_url": "https://example.com/hook" }
+  ],
+  "turnstile_token": "…"
+}
+```
+
+A manage page link has the form `https://nano.community/network-events/subscriptions/manage#subscription=<id>&token=<management token>`. The token sits after the `#`, so a browser never sends it to a server.
+
+### Signed Creation for Bots
+
+`POST /signed` takes a [signed Nano message](https://github.com/mistakia/nano-signed-message/blob/main/SPECIFICATION.md) for the domain `nano.community`, signed by the account or a key linked to it. The signed action names what to do, and the account that owns the subscription is the signing account:
+
+- `create_network_event_subscription` takes the create fields above, without `turnstile_token`. `destinations` is required. A contact email address is optional and, when given, is still confirmed by email. A subscription with no contact email is active at once and can only have webhook destinations.
+- `update_network_event_subscription` takes a `network_event_subscription_id` and any of the filters, `contact_email_address`, `subscription_status` and `pause_ends_at`.
+- `delete_network_event_subscription` takes a `network_event_subscription_id`.
+- `list_network_event_subscriptions` takes no parameters and returns the account's subscriptions.
+- `claim_network_event_subscription` takes a `network_event_subscription_id` and makes the signing account its owner. The management token goes in the header, never in the signed message.
+
+A signed create returns the `management_token` and each webhook's `webhook_signing_secret`, once. An account may own 20 subscriptions. Each signed message works once, so a replay returns 409.
+
+The [CLI](/cli) signs these for you with `nano-community subscriptions create`.
+
+## Personal Data
+
+A contact email address is stored with its subscription, and is deleted with it. The weekly database backup includes it, so a deleted address stays in backups until they age out. Webhook signing secrets and management tokens are stored encrypted. Log lines never carry an address, a webhook URL or a token.
+
 ## Compatibility
 
 The API changes only by adding to it.
@@ -232,6 +388,7 @@ Changes are listed in the Changelog below.
 
 ## Changelog
 
+- 2026-12-02: Added network event subscriptions with email and signed webhook delivery, the Atom and JSON feeds, the subscription API and signed creation for bots.
 - 2026-12-02: Published the evidence fields of every type, this compatibility promise and this changelog.
 - 2026-11-29: First published `GET /api/network/events`, `GET /api/network/events/<network_event_id>` and `GET /api/network/conditions`.
 
