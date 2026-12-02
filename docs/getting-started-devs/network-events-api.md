@@ -11,7 +11,7 @@ nano.community watches the Nano network and records what changes about represent
 - `GET https://nano.community/api/network/events` — every event, in the order it was recorded.
 - `GET https://nano.community/api/network/conditions` — every condition that holds right now.
 
-Both are free, need no key and cache for 60 seconds. Poll no more than once a minute.
+Both are free, need no key and cache for 60 seconds. Poll no more than once a minute, and send a User-Agent that names your app, such as `my-wallet-alerts/1.2`. Some default HTTP client User-Agents are blocked.
 
 ## Event Shape
 
@@ -109,6 +109,100 @@ A condition is open while it has a `began` row and no `ended` row with the same 
 | `block_fork_detected`                    | occurrence | warning                                     | Two blocks were published for the same root.                      |
 | `representative_votes_conflicting`       | occurrence | warning, critical when both votes are final | A representative voted for two blocks on the same root.           |
 
+## Evidence Fields
+
+Each type writes these fields to `evidence`. Times are Unix seconds unless the name ends in `_ms`. A field may be missing when it does not apply, and a field marked "Ended rows only" appears only on a condition's `ended` row.
+
+### `representative_offline`
+
+- `began_at`: The first sample that showed the representative offline.
+- `ended_at`: Ended rows only. The first sample that showed it online again.
+- `first_observation`: True when the condition already held as monitoring of the type started. Not news, so skip it when alerting.
+
+### `representative_not_voting`
+
+- `began_at`: Start of the silence: the last vote, or when observation began if no vote was seen.
+- `last_vote_at`: The last vote seen before the silence, null when none was seen.
+- `observing_since`: When the observer started watching.
+- `threshold_minutes`: Minutes of silence that begin the condition.
+- `reason`: Ended rows only. voted, left_principal_set or fell_behind.
+- `not_voting_seconds`: Ended rows only, when reason is voted. How long the silence lasted.
+- `confirmed_at`: Ended rows only, when reason is voted. When sustained voting confirmed the recovery.
+
+### `representative_cemented_behind`
+
+- `began_at`: When the condition began.
+- `window_start`: Start of the telemetry window the detector judged.
+- `window_end`: End of that window.
+- `snapshot_count`: Telemetry snapshots in the window.
+- `cemented_behind`: Blocks the node was behind on cementing, one value per snapshot in the window.
+- `first_observation`: True when the condition already held as monitoring of the type started. Not news, so skip it when alerting.
+
+### `representative_version_outdated`
+
+- `began_at`: When the condition began.
+- `maker`: Telemetry maker of the node software, whose versions are compared.
+- `major_version`: Major version the node ran when the condition began.
+- `window_start`: Start of the telemetry window the detector judged.
+- `window_end`: End of that window.
+- `snapshot_count`: Telemetry snapshots in the window.
+- `settled_major_version`: Major version the node ran throughout the window.
+- `majority_major_version`: Major version most nodes of the same maker run.
+- `first_observation`: True when the condition already held as monitoring of the type started. Not news, so skip it when alerting.
+
+### `representative_multiple_peer_addresses`
+
+- `began_at`: When the condition began.
+- `window_start`: Start of the telemetry window the detector judged.
+- `window_end`: End of that window.
+- `snapshot_count`: Telemetry snapshots in the window.
+- `peer_addresses`: Addresses the representative was seen at in the window.
+- `node_ids`: Node ids the representative was seen on in the window.
+- `first_observation`: True when the condition already held as monitoring of the type started. Not news, so skip it when alerting.
+
+### `node_hosts_multiple_representatives`
+
+- `began_at`: When the condition began.
+- `peer_address`: The address of the node.
+- `representative_accounts`: The representatives the node voted for.
+- `settle_minutes`: Minutes the grouping had to hold before it counted.
+- `remaining_representative_accounts`: Ended rows only. The representatives the node still votes for.
+
+### `representative_peer_address_changed`
+
+- `window_start`: Start of the telemetry window the detector judged.
+- `window_end`: End of that window.
+- `snapshot_count`: Telemetry snapshots in the window.
+- `previous_peer_address`: The address the representative moved from.
+
+### `representative_node_changed`
+
+- `window_start`: Start of the telemetry window the detector judged.
+- `window_end`: End of that window.
+- `snapshot_count`: Telemetry snapshots in the window.
+- `previous_node_id`: The node id the representative moved from.
+
+### `block_fork_detected`
+
+- `root`: The root both blocks were published for.
+- `block_hash`: The block that forked the root.
+- `prior_block_hashes`: Blocks already seen on the root.
+- `account`: The account of the forking block.
+- `previous`: The previous block named by the forking block.
+- `representative`: The representative named by the forking block.
+- `is_epoch`: True when the forking block is an epoch block.
+- `peer_port`: The port of the peer that published it.
+- `received_at_ms`: When the block was received.
+
+### `representative_votes_conflicting`
+
+- `root`: The root both votes were for.
+- `is_final`: True when both votes are final.
+- `vote_timestamp_ms`: The timestamp both votes carry.
+- `conflicting_block_hashes`: The two blocks voted for, sorted.
+- `first_vote`: The first vote seen: block_hash, vote_hash, peer_address and received_at_ms.
+- `second_vote`: The second vote seen, in the same shape.
+
 ## Representative Offline
 
 nano.community asks several Nano nodes every 5 minutes which representatives are online. Representatives above the tracking weight that no node lists are offline in that sample.
@@ -124,5 +218,21 @@ nano.community asks several Nano nodes every 5 minutes which representatives are
 2. Once a minute, read `/api/network/events?network_event_type=representative_offline&after=<cursor>`, page until a short page, and advance the cursor.
 3. For each `began` row without `first_observation` on an account you watch, send an offline alert. For each `ended` row, send a recovery alert. Key your alert state by `network_event_condition_id`, so a condition seen in both the start-up read and the feed alerts once.
 4. If `uptime_detector` coverage in `/api/network/conditions` is more than 15 minutes old, tell your users that offline monitoring is paused.
+
+## Compatibility
+
+The API changes only by adding to it.
+
+- New event types, evidence fields and response fields may appear at any time. Ignore any type or field you do not know.
+- An existing field never changes meaning or type and is never removed from this route.
+- A breaking change ships as a new route, and this one keeps working.
+- Delivery is at least once. A reader may see the same event again, for example after a crash before storing its cursor. Dedupe on `network_event_id`.
+
+Changes are listed in the Changelog below.
+
+## Changelog
+
+- 2026-12-02: Published the evidence fields of every type, this compatibility promise and this changelog.
+- 2026-11-29: First published `GET /api/network/events`, `GET /api/network/events/<network_event_id>` and `GET /api/network/conditions`.
 
 Data is provided as is, with no guarantee of uptime.
