@@ -42,6 +42,7 @@ import {
   EACH_EVENT_EMAIL_INTERVAL_MINUTES,
   EMAIL_CADENCES,
   EMAIL_HOLD_DOWN_MINUTES,
+  SUBSCRIPTION_STATUSES,
   build_manage_url
 } from '#common/network-event-subscriptions.mjs'
 
@@ -266,6 +267,10 @@ const WebhookCreated = ({ created, contact_email_address }) => {
                 }
                 token={created.management_token}
                 webhook_url={destination?.webhook_url || ''}
+                is_waiting_for_confirmation={
+                  subscription.subscription_status ===
+                  SUBSCRIPTION_STATUSES.pending_confirmation
+                }
               />
             </div>
           </div>

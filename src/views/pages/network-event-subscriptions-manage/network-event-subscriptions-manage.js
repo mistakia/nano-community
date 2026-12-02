@@ -359,6 +359,10 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
           }
           token={auth.token}
           webhook_url={destination.webhook_url}
+          is_waiting_for_confirmation={
+            subscription.subscription_status ===
+            SUBSCRIPTION_STATUSES.pending_confirmation
+          }
         />
       )}
       {is_rotating && (
@@ -1045,10 +1049,16 @@ export default function NetworkEventSubscriptionsManagePage() {
       <div
         className='event-subscription'
         key={
-          kept_fragment(fragment) ||
-          fragment.confirmation ||
-          fragment.unsubscribe ||
-          ''
+          // A link that adds a confirmation or pause action to the open
+          // subscription must remount it, so its one-time effect runs.
+          [
+            kept_fragment(fragment),
+            fragment.confirmation,
+            fragment.unsubscribe,
+            fragment.action
+          ]
+            .filter(Boolean)
+            .join('|')
         }>
         {content}
       </div>

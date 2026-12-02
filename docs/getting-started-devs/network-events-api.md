@@ -282,7 +282,7 @@ if (type === 'network_event') handle(network_event)
 
 ### Test and Rotate
 
-- **Send test** posts a `network_event_test` delivery and returns the response status and duration. It is limited to one per destination every 10 seconds.
+- **Send test** posts a `network_event_test` delivery and returns the response status and duration. It is limited to one per destination every 10 seconds, and returns 409 until the subscription's contact email is confirmed.
 - **Rotate secret** mints a new secret. For the next 24 hours each request carries two signatures, the new secret first and the old second, so a consumer holding either one verifies. Switch your consumer to the new secret within that time.
 
 ### Retries and Disabling
@@ -335,7 +335,7 @@ Creation needs a contact email address and a Cloudflare Turnstile token, so it i
 | `POST /<id>/destinations`                                  | Token                | Adds a destination, within the caps.                                                                                                                                       |
 | `PATCH /<id>/destinations/<destination_id>`                | Token                | Pauses, resumes or re-enables, and changes `email_cadence` or `webhook_url`.                                                                                               |
 | `DELETE /<id>/destinations/<destination_id>`               | Token                | Removes a destination. Removing the last one deletes the subscription.                                                                                                     |
-| `POST /<id>/destinations/<destination_id>/test`            | Token                | Sends a test delivery.                                                                                                                                                     |
+| `POST /<id>/destinations/<destination_id>/test`            | Token                | Sends a test delivery once the subscription is confirmed.                                                                                                                  |
 | `POST /<id>/destinations/<destination_id>/secret-rotation` | Token                | Rotates the signing secret, with 24 hours of dual signatures.                                                                                                              |
 | `POST /signed`                                             | Signed message       | Acts for a Nano account, below.                                                                                                                                            |
 

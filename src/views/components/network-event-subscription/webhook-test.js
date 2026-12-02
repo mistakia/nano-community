@@ -12,12 +12,14 @@ export const EMAIL_CADENCE_LABELS = {
 }
 
 // Send test: a sample event under type network_event_test, with the status
-// code and duration it got back.
+// code and duration it got back. The API refuses a test until the
+// subscription is confirmed, so the button waits for that.
 export const WebhookTest = ({
   network_event_subscription_id,
   network_event_subscription_destination_id,
   token,
-  webhook_url
+  webhook_url,
+  is_waiting_for_confirmation = false
 }) => {
   const [result, set_result] = useState(null)
   const [is_sending, set_is_sending] = useState(false)
@@ -55,10 +57,15 @@ export const WebhookTest = ({
           size='small'
           variant='outlined'
           onClick={send}
-          disabled={is_sending}>
+          disabled={is_sending || is_waiting_for_confirmation}>
           {is_sending ? 'Sending…' : 'Send test'}
         </Button>
       </div>
+      {is_waiting_for_confirmation && (
+        <div className='event-subscription__helper'>
+          Send test works once you click the confirmation link in your email.
+        </div>
+      )}
       {result && (
         <div className='event-subscription__helper'>
           <span
@@ -81,5 +88,6 @@ WebhookTest.propTypes = {
   network_event_subscription_id: PropTypes.string.isRequired,
   network_event_subscription_destination_id: PropTypes.string.isRequired,
   token: PropTypes.string.isRequired,
-  webhook_url: PropTypes.string.isRequired
+  webhook_url: PropTypes.string.isRequired,
+  is_waiting_for_confirmation: PropTypes.bool
 }
