@@ -22,6 +22,10 @@ const DAY_MS = 24 * HOUR_MS
 
 const WEBHOOK_CLAIM_LIMIT = 20
 const EMAIL_CLAIM_LIMIT = 10
+// Emails send one at a time, so a pass starts no email send after this
+// budget. With the 15 s Resend timeout a pass stays well inside the 2-minute
+// claim lease and pm2's 120 s kill_timeout.
+export const SEND_PASS_BUDGET_MS = 60 * 1000
 
 // Settled delivered, suppressed and cancelled rows, sent batches and sent
 // account emails are pruned after this long. Abandoned rows stay until their
@@ -550,59 +554,89 @@ const record_webhook_attempt = async ({ db, now, delivery, result }) => {
   }
 }
 
-const process_due_email_batches = async ({ db, now, send_email_batch }) => {
-  const claimed = await claim_due_rows({
-    db,
-    now,
-    table: 'network_event_email_batches',
-    id_column: 'network_event_email_batch_id',
-    limit: EMAIL_CLAIM_LIMIT,
-    due_rows: db('network_event_email_batches')
-      .select('network_event_email_batch_id', 'next_attempt_at')
-      .where({ batch_status: 'pending' })
-      .where('next_attempt_at', '<=', now)
-      .orderBy('next_attempt_at')
-  })
-
-  const outcomes = []
-  for (const batch of claimed) {
-    const destination = await db('network_event_subscription_destinations')
-      .where({
-        network_event_subscription_destination_id:
-          batch.network_event_subscription_destination_id
-      })
-      .first()
-    const network_event_subscription = await db('network_event_subscriptions')
-      .where({
-        network_event_subscription_id: destination.network_event_subscription_id
-      })
-      .first()
-    const network_events = await select_public_network_events(db)
-      .join(
-        'network_event_deliveries as delivery',
-        'delivery.network_event_id',
-        'network_events.network_event_id'
-      )
-      .where(
-        'delivery.network_event_email_batch_id',
-        batch.network_event_email_batch_id
-      )
-      .orderBy('network_events.network_event_sequence')
-
-    let result
-    try {
-      result = await send_email_batch({
-        network_event_email_batch: batch,
-        network_event_subscription,
-        network_event_subscription_destination: destination,
-        network_events
-      })
-    } catch (error) {
-      result = { outcome: SEND_OUTCOMES.failed, error: error.message }
-    }
-    await record_email_batch_attempt({ db, now, batch, destination, result })
-    outcomes.push(result.outcome)
+// Claims and handles due rows one at a time, up to `limit`, until none is due
+// or the pass deadline passes. A row is claimed only just before its send, so
+// a slow send never holds unsent claims past their lease. A not_configured
+// outcome ends the loop: the released row is due again at once, and so is
+// every other row on the unconfigured channel.
+const for_each_claimed_row = async ({
+  claim_next,
+  limit,
+  deadline_ms,
+  handle
+}) => {
+  for (let count = 0; count < limit && Date.now() < deadline_ms; count++) {
+    const [row] = await claim_next()
+    if (!row) return
+    const outcome = await handle(row)
+    if (outcome === SEND_OUTCOMES.not_configured) return
   }
+}
+
+const process_due_email_batches = async ({
+  db,
+  now,
+  deadline_ms,
+  send_email_batch
+}) => {
+  const outcomes = []
+  await for_each_claimed_row({
+    limit: EMAIL_CLAIM_LIMIT,
+    deadline_ms,
+    claim_next: () =>
+      claim_due_rows({
+        db,
+        now,
+        table: 'network_event_email_batches',
+        id_column: 'network_event_email_batch_id',
+        limit: 1,
+        due_rows: db('network_event_email_batches')
+          .select('network_event_email_batch_id', 'next_attempt_at')
+          .where({ batch_status: 'pending' })
+          .where('next_attempt_at', '<=', now)
+          .orderBy('next_attempt_at')
+      }),
+    handle: async (batch) => {
+      const destination = await db('network_event_subscription_destinations')
+        .where({
+          network_event_subscription_destination_id:
+            batch.network_event_subscription_destination_id
+        })
+        .first()
+      const network_event_subscription = await db('network_event_subscriptions')
+        .where({
+          network_event_subscription_id:
+            destination.network_event_subscription_id
+        })
+        .first()
+      const network_events = await select_public_network_events(db)
+        .join(
+          'network_event_deliveries as delivery',
+          'delivery.network_event_id',
+          'network_events.network_event_id'
+        )
+        .where(
+          'delivery.network_event_email_batch_id',
+          batch.network_event_email_batch_id
+        )
+        .orderBy('network_events.network_event_sequence')
+
+      let result
+      try {
+        result = await send_email_batch({
+          network_event_email_batch: batch,
+          network_event_subscription,
+          network_event_subscription_destination: destination,
+          network_events
+        })
+      } catch (error) {
+        result = { outcome: SEND_OUTCOMES.failed, error: error.message }
+      }
+      await record_email_batch_attempt({ db, now, batch, destination, result })
+      outcomes.push(result.outcome)
+      return result.outcome
+    }
+  })
   return { attempted_batch_count: count_attempts(outcomes) }
 }
 
@@ -673,79 +707,89 @@ const record_email_batch_attempt = async ({
   })
 }
 
-const process_due_account_emails = async ({ db, now, send_account_email }) => {
-  const claimed = await claim_due_rows({
-    db,
-    now,
-    table: 'network_event_account_emails',
-    id_column: 'network_event_account_email_id',
-    limit: EMAIL_CLAIM_LIMIT,
-    due_rows: db('network_event_account_emails')
-      .select('network_event_account_email_id', 'next_attempt_at')
-      .where({ email_status: 'pending' })
-      .where('next_attempt_at', '<=', now)
-      .orderBy('next_attempt_at')
-  })
-
+const process_due_account_emails = async ({
+  db,
+  now,
+  deadline_ms,
+  send_account_email
+}) => {
   const outcomes = []
-  for (const account_email of claimed) {
-    const network_event_subscription =
-      account_email.network_event_subscription_id
-        ? await db('network_event_subscriptions')
-            .where({
-              network_event_subscription_id:
-                account_email.network_event_subscription_id
-            })
-            .first()
-        : null
-    let result
-    try {
-      result = await send_account_email({
-        network_event_account_email: account_email,
-        network_event_subscription
-      })
-    } catch (error) {
-      result = { outcome: SEND_OUTCOMES.failed, error: error.message }
-    }
+  await for_each_claimed_row({
+    limit: EMAIL_CLAIM_LIMIT,
+    deadline_ms,
+    claim_next: () =>
+      claim_due_rows({
+        db,
+        now,
+        table: 'network_event_account_emails',
+        id_column: 'network_event_account_email_id',
+        limit: 1,
+        due_rows: db('network_event_account_emails')
+          .select('network_event_account_email_id', 'next_attempt_at')
+          .where({ email_status: 'pending' })
+          .where('next_attempt_at', '<=', now)
+          .orderBy('next_attempt_at')
+      }),
+    handle: async (account_email) => {
+      const network_event_subscription =
+        account_email.network_event_subscription_id
+          ? await db('network_event_subscriptions')
+              .where({
+                network_event_subscription_id:
+                  account_email.network_event_subscription_id
+              })
+              .first()
+          : null
+      let result
+      try {
+        result = await send_account_email({
+          network_event_account_email: account_email,
+          network_event_subscription
+        })
+      } catch (error) {
+        result = { outcome: SEND_OUTCOMES.failed, error: error.message }
+      }
 
-    outcomes.push(result.outcome)
-    const is_claim_holder = {
-      network_event_account_email_id:
-        account_email.network_event_account_email_id,
-      attempt_count: account_email.attempt_count
-    }
-    if (result.outcome === SEND_OUTCOMES.delivered) {
+      outcomes.push(result.outcome)
+      const is_claim_holder = {
+        network_event_account_email_id:
+          account_email.network_event_account_email_id,
+        attempt_count: account_email.attempt_count
+      }
+      if (result.outcome === SEND_OUTCOMES.delivered) {
+        await db('network_event_account_emails')
+          .where(is_claim_holder)
+          .update({
+            email_status: 'sent',
+            sent_at: now,
+            resend_email_id: result.resend_email_id ?? null,
+            recovery_email_address_encrypted: null,
+            last_attempt_error: null
+          })
+        return result.outcome
+      }
+      const attempt = resolve_attempt({
+        outcome: result.outcome,
+        row: account_email,
+        now
+      })
       await db('network_event_account_emails')
         .where(is_claim_holder)
         .update({
-          email_status: 'sent',
-          sent_at: now,
-          resend_email_id: result.resend_email_id ?? null,
-          recovery_email_address_encrypted: null,
-          last_attempt_error: null
+          ...(attempt.settled_status
+            ? {
+                email_status: 'abandoned',
+                recovery_email_address_encrypted: null
+              }
+            : { next_attempt_at: attempt.next_attempt_at }),
+          ...(attempt.attempt_count === undefined
+            ? {}
+            : { attempt_count: attempt.attempt_count }),
+          last_attempt_error: result.error ?? null
         })
-      continue
+      return result.outcome
     }
-    const attempt = resolve_attempt({
-      outcome: result.outcome,
-      row: account_email,
-      now
-    })
-    await db('network_event_account_emails')
-      .where(is_claim_holder)
-      .update({
-        ...(attempt.settled_status
-          ? {
-              email_status: 'abandoned',
-              recovery_email_address_encrypted: null
-            }
-          : { next_attempt_at: attempt.next_attempt_at }),
-        ...(attempt.attempt_count === undefined
-          ? {}
-          : { attempt_count: attempt.attempt_count }),
-        last_attempt_error: result.error ?? null
-      })
-  }
+  })
   return { attempted_account_email_count: count_attempts(outcomes) }
 }
 
@@ -811,8 +855,10 @@ export const prune_network_event_subscription_rows = async ({ db, now }) => {
 const process_network_event_deliveries = async ({
   db,
   now = new Date(),
-  senders
+  senders,
+  send_pass_budget_ms = SEND_PASS_BUDGET_MS
 }) => {
+  const deadline_ms = Date.now() + send_pass_budget_ms
   const housekeeping = await run_network_event_subscription_housekeeping({
     db,
     now
@@ -827,11 +873,13 @@ const process_network_event_deliveries = async ({
   const email_batches = await process_due_email_batches({
     db,
     now,
+    deadline_ms,
     send_email_batch: senders.send_email_batch
   })
   const account_emails = await process_due_account_emails({
     db,
     now,
+    deadline_ms,
     send_account_email: senders.send_account_email
   })
   return {

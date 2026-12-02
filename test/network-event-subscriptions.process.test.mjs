@@ -312,6 +312,62 @@ describe('network event delivery processing', () => {
     expect(delivery.attempt_count).to.equal(2)
   })
 
+  describe('send pass budget', () => {
+    const two_email_subscriptions_with_a_due_batch = async () => {
+      for (let index = 0; index < 2; index++) {
+        await insert_test_subscription({
+          destinations: [
+            { delivery_channel: 'email', email_cadence: 'each_event' }
+          ]
+        })
+      }
+      await insert_events([
+        {
+          network_event_type: 'block_fork_detected',
+          network_event_phase: 'occurred',
+          evidence: { root: 'root-0', block_hash: 'hash-0' },
+          observed_at: seconds_at(0)
+        }
+      ])
+      await enqueue_network_event_deliveries({ db: knex, now: at(0) })
+    }
+    const load_batches = () =>
+      knex('network_event_email_batches')
+        .select('batch_status', 'attempt_count')
+        .orderBy('network_event_email_batch_id')
+
+    it('claims no email past the deadline and leaves it for the next pass', async () => {
+      await two_email_subscriptions_with_a_due_batch()
+      const { calls, senders } = create_senders()
+      await process_network_event_deliveries({
+        db: knex,
+        now: at(0),
+        senders,
+        send_pass_budget_ms: 0
+      })
+      expect(calls.email_batches).to.have.length(0)
+      expect(await load_batches()).to.deep.equal([
+        { batch_status: 'pending', attempt_count: 0 },
+        { batch_status: 'pending', attempt_count: 0 }
+      ])
+      await process_network_event_deliveries({ db: knex, now: at(0), senders })
+      expect(calls.email_batches).to.have.length(2)
+    })
+
+    it('stops at the first not_configured send without re-claiming it', async () => {
+      await two_email_subscriptions_with_a_due_batch()
+      const { calls, senders } = create_senders({
+        email_outcome: SEND_OUTCOMES.not_configured
+      })
+      await process_network_event_deliveries({ db: knex, now: at(0), senders })
+      expect(calls.email_batches).to.have.length(1)
+      expect(await load_batches()).to.deep.equal([
+        { batch_status: 'pending', attempt_count: 0 },
+        { batch_status: 'pending', attempt_count: 0 }
+      ])
+    })
+  })
+
   it('retries on the schedule in the constants, then abandons', async () => {
     await insert_test_subscription({
       destinations: [{ delivery_channel: 'webhook' }]
