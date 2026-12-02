@@ -111,9 +111,9 @@ export const build_unsubscribe_page_url = ({ site_url, unsubscribe_token }) =>
 export const parse_manage_fragment = (fragment) =>
   Object.fromEntries(new URLSearchParams(fragment.replace(/^#/, '')))
 
-// Cloudflare Turnstile site keys. The production key is public and is set
-// once the nano.community widget exists; until then the subscription entry
-// points stay hidden. Development uses Cloudflare's documented always-pass
-// test key.
-export const TURNSTILE_SITE_KEY = ''
+// Cloudflare Turnstile site keys. The production key is public: the managed
+// widget "nano.community network event subscriptions". An empty key hides the
+// subscription entry points. Development uses Cloudflare's documented
+// always-pass test key.
+export const TURNSTILE_SITE_KEY = '0x4AAAAAAGdNDinxiVs-vdzi'
 export const TURNSTILE_TEST_SITE_KEY = '1x00000000000000000000AA'
