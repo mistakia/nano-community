@@ -304,17 +304,6 @@ export const freeze_network_event_email_batches = async ({ db, now }) => {
   let frozen_batch_count = 0
   for (const destination of destinations) {
     const destination_id = destination.network_event_subscription_destination_id
-    if (destination.email_cadence === EMAIL_CADENCES.each_event) {
-      const recent = await db('network_event_email_batches')
-        .where({ network_event_subscription_destination_id: destination_id })
-        .where(
-          'sent_at',
-          '>',
-          minutes_after(now, -EACH_EVENT_EMAIL_INTERVAL_MINUTES)
-        )
-        .first()
-      if (recent) continue
-    }
     const due_by = get_digest_boundary({
       email_cadence: destination.email_cadence,
       now
@@ -327,6 +316,22 @@ export const freeze_network_event_email_batches = async ({ db, now }) => {
         .where({ network_event_subscription_destination_id: destination_id })
         .forUpdate()
         .first()
+      // Re-checked under the lock: a worker that froze first leaves a
+      // pending batch, or a sent one inside the each_event interval.
+      const blocking_batch = await trx('network_event_email_batches')
+        .where({ network_event_subscription_destination_id: destination_id })
+        .where((builder) => {
+          builder.where({ batch_status: 'pending' })
+          if (destination.email_cadence === EMAIL_CADENCES.each_event) {
+            builder.orWhere(
+              'sent_at',
+              '>',
+              minutes_after(now, -EACH_EVENT_EMAIL_INTERVAL_MINUTES)
+            )
+          }
+        })
+        .first()
+      if (blocking_batch) return false
       const [batch] = await trx('network_event_email_batches')
         .insert({
           network_event_subscription_destination_id: destination_id,
