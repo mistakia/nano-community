@@ -24,7 +24,7 @@ Version 0.1.0 or later is required. Earlier versions sign in a format the API no
 
 The CLI needs Node.js 20.19 or later. From 0.7.0 it has no dependencies: installing it fetches only its own files, and it signs with code it carries. Every version from 0.5.0 on is published from this repository's GitHub workflow with npm provenance, which links the package to the commit it was built from. `npm view nano-community-cli dist.attestations` shows it, and `npm audit signatures` in a project that installs it verifies it.
 
-To run it once without installing, use `npx nano-community-cli@0.9.0 <command>`.
+To run it once without installing, use `npx nano-community-cli@0.10.0 <command>`.
 
 ### Obtaining your account private key
 
@@ -181,7 +181,7 @@ nano-community pledge <issue_id> <amount_xno> <npub>
 
 ### Network Event Subscriptions
 
-A Nano account can own [network event subscriptions](/getting-started-devs/network-events-api), which send matching network events by email or signed webhook. These commands manage them by signing with the account key, so no Turnstile check or manage link is needed. They need a CLI version after 0.9.0.
+A Nano account can own [network event subscriptions](/getting-started-devs/network-events-api), which send matching network events by email or signed webhook. These commands manage them by signing with the account key, so no Turnstile check or manage link is needed. They need CLI 0.10.0 or later.
 
 ```bash
 nano-community subscriptions create
