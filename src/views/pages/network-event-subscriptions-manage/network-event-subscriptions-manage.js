@@ -1,7 +1,7 @@
 /* global window, navigator */
 import React, { useEffect, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
 import Button from '@mui/material/Button'
 import MenuItem from '@mui/material/MenuItem'
@@ -1001,14 +1001,20 @@ ManageSubscription.propTypes = {
 
 export default function NetworkEventSubscriptionsManagePage() {
   const navigate = useNavigate()
-  const [fragment] = useState(read_fragment)
+  const location = useLocation()
+  const [fragment, set_fragment] = useState(read_fragment)
 
+  // A manage link opened in a tab already on this page changes only the
+  // fragment, so the page re-reads it whenever it differs from the part this
+  // page keeps in the address bar.
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.location.hash) return
-    navigate(`${window.location.pathname}${kept_fragment(fragment)}`, {
+    if (!location.hash || location.hash === kept_fragment(fragment)) return
+    const next_fragment = parse_manage_fragment(location.hash)
+    set_fragment(next_fragment)
+    navigate(`${location.pathname}${kept_fragment(next_fragment)}`, {
       replace: true
     })
-  }, [])
+  }, [location.hash])
 
   let content
   if (
@@ -1036,7 +1042,16 @@ export default function NetworkEventSubscriptionsManagePage() {
         description='Manage a nano.community alert subscription for network events'
         tags={['nano', 'network', 'events', 'alerts']}
       />
-      <div className='event-subscription'>{content}</div>
+      <div
+        className='event-subscription'
+        key={
+          kept_fragment(fragment) ||
+          fragment.confirmation ||
+          fragment.unsubscribe ||
+          ''
+        }>
+        {content}
+      </div>
       <PageNavigation />
     </>
   )
