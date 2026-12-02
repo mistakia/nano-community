@@ -75,5 +75,24 @@ module.exports = {
   // Spool, saved detector state and cached inputs of network-observer.mjs.
   // Keep it outside the checkout: the site server's pm2 file watch restarts
   // it on any write inside.
-  network_observer_data_directory: '/var/lib/nano-community/network-observer'
+  network_observer_data_directory: '/var/lib/nano-community/network-observer',
+
+  // Network event subscriptions: the network-event-delivery worker and the
+  // /api/network/subscriptions routes. Production values are sealed in
+  // config.production.json. With resend_api_key empty the worker leaves alert
+  // and account emails pending, which its backlog alarm surfaces.
+  network_event_delivery: {
+    resend_api_key: '', // sending key restricted to alerts.nano.community
+    resend_webhook_signing_secret: '', // whsec_ secret of the Resend event webhook
+    email_from_address: 'nano.community alerts <alerts@alerts.nano.community>',
+    site_url: 'https://nano.community',
+    turnstile_secret_key: '',
+    // key id -> base64 32-byte AES-256-GCM key. Encrypts webhook signing
+    // secrets, subscription tokens and pending recovery addresses. Rotate by
+    // adding a key and naming it current; the worker re-encrypts rows, then
+    // the old key is dropped.
+    webhook_signing_secret_encryption_keys: {},
+    webhook_signing_secret_encryption_key_id: '',
+    visitor_hash_key: '' // HMAC key for the visitor IP and email-address hashes
+  }
 }
