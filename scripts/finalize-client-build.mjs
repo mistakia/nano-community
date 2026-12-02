@@ -48,6 +48,18 @@ const PAGE_CHUNK_GROUPS = [
   [/^\/ledger$/, 'page-ledger'],
   [/^\/telemetry$/, 'page-telemetry'],
   [/^\/network-events$/, 'page-network-events'],
+  [
+    /^\/network-events\/subscriptions\/new$/,
+    'page-network-event-subscriptions'
+  ],
+  [
+    /^\/network-events\/subscriptions\/find$/,
+    'page-network-event-subscriptions-find'
+  ],
+  [
+    /^\/network-events\/subscriptions\/manage$/,
+    'page-network-event-subscriptions-manage'
+  ],
   [/^\/live$/, 'page-live']
 ]
 

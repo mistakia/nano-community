@@ -1,0 +1,63 @@
+import React from 'react'
+
+const SAMPLE_ENVELOPE = `{
+  "type": "network_event",
+  "network_event": {
+    "network_event_sequence": 48211,
+    "network_event_id": "6f1c…",
+    "network_event_condition_id": "6f1c…",
+    "network_event_type": "representative_offline",
+    "network_event_phase": "began",
+    "severity": "warning",
+    "representative_account": "nano_3chartsi6ja…",
+    "evidence": { "began_at": 1764370800 },
+    "observed_at": 1764371100,
+    "recorded_at": 1764371281
+  }
+}`
+
+const VERIFICATION_SNIPPET = `// npm install standardwebhooks
+import { Webhook } from 'standardwebhooks'
+
+const webhook = new Webhook(process.env.NANO_COMMUNITY_WEBHOOK_SECRET)
+
+// In your POST handler, with the raw request body as a string:
+const message = webhook.verify(raw_body, {
+  'webhook-id': request.headers['webhook-id'],
+  'webhook-timestamp': request.headers['webhook-timestamp'],
+  'webhook-signature': request.headers['webhook-signature']
+}) // throws when the signature or timestamp is wrong
+
+// webhook-id stays the same across retries, so skip one you have seen.
+if (message.type === 'network_event') {
+  handle(message.network_event)
+} // "network_event_test" is a Send test delivery`
+
+export const WebhookPayloadPreview = () => (
+  <>
+    <div className='event-subscription__helper'>
+      Each delivery is a POST of one event, signed with HMAC-SHA256 in the{' '}
+      <code>webhook-signature</code> header (Standard Webhooks). The{' '}
+      <code>network_event</code> object is the one{' '}
+      <a href='/getting-started-devs/network-events-api'>
+        the Network Events API
+      </a>{' '}
+      serves:
+    </div>
+    <pre className='event-subscription__code'>{SAMPLE_ENVELOPE}</pre>
+    <div className='event-subscription__helper'>
+      A failed delivery is retried 7 times over about 2 days (1 minute, 5
+      minutes, 30 minutes, 2, 6, 12 and 24 hours). A webhook failing for 3 days
+      is disabled, and your email gets a notice. The manage page re-enables it.
+    </div>
+  </>
+)
+
+export const WebhookVerificationSnippet = () => (
+  <>
+    <div className='event-subscription__helper'>
+      Verify each delivery with any Standard Webhooks library. In Node:
+    </div>
+    <pre className='event-subscription__code'>{VERIFICATION_SNIPPET}</pre>
+  </>
+)

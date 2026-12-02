@@ -1,15 +1,22 @@
 import React, { useEffect, useState } from 'react'
 import PropTypes from 'prop-types'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import dayjs from 'dayjs'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import MenuItem from '@mui/material/MenuItem'
+import IconButton from '@mui/material/IconButton'
 import TextField from '@mui/material/TextField'
+import Tooltip from '@mui/material/Tooltip'
+import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone'
 
 import Seo from '@components/seo'
 import PageNavigation from '@components/page-navigation'
 import { timeago } from '@core/utils'
+import {
+  are_subscriptions_open,
+  subscription_form_path
+} from '@core/network-event-subscriptions'
 import {
   NETWORK_EVENT_SEVERITIES,
   PUBLIC_NETWORK_EVENT_TYPES,
@@ -47,6 +54,18 @@ const NetworkEventRow = ({ network_event }) => {
             </span>
           )}
         </div>
+        {account && are_subscriptions_open && (
+          <Tooltip title='Get alerts for this representative'>
+            <IconButton
+              size='small'
+              className='network-event__bell'
+              component={Link}
+              to={subscription_form_path({ representative_account: account })}
+              onClick={(event) => event.stopPropagation()}>
+              <NotificationsNoneIcon fontSize='small' />
+            </IconButton>
+          </Tooltip>
+        )}
         {account && (
           <Link
             className='network-event__account'
@@ -91,9 +110,23 @@ export default function NetworkEventsPage({
   error,
   get_network_events
 }) {
-  const [network_event_type, set_network_event_type] = useState('')
-  const [severity, set_severity] = useState('')
-  const [account_input, set_account_input] = useState('')
+  // Filters open from the URL, so a link such as the subscription form's
+  // "See them" lands filtered.
+  const location = useLocation()
+  const [query] = useState(() => new URLSearchParams(location.search))
+  const [network_event_type, set_network_event_type] = useState(() =>
+    PUBLIC_NETWORK_EVENT_TYPES.includes(query.get('network_event_type'))
+      ? query.get('network_event_type')
+      : ''
+  )
+  const [severity, set_severity] = useState(() =>
+    NETWORK_EVENT_SEVERITIES.includes(query.get('severity'))
+      ? query.get('severity')
+      : ''
+  )
+  const [account_input, set_account_input] = useState(
+    () => query.get('representative_account') || ''
+  )
   // {} is the newest page; { before } and { after } are network_event_sequence
   // cursors from the last and first row on screen.
   const [cursor, set_cursor] = useState({})
@@ -143,7 +176,23 @@ export default function NetworkEventsPage({
         ]}
       />
       <div className='network-events'>
-        <h1>Network Events</h1>
+        <div className='network-events__head'>
+          <h1>Network Events</h1>
+          {are_subscriptions_open && (
+            <Button
+              variant='outlined'
+              component={Link}
+              to={subscription_form_path({
+                network_event_type,
+                severity,
+                representative_account,
+                representatives: representative_account ? '' : 'all'
+              })}
+              startIcon={<NotificationsNoneIcon />}>
+              Get alerts
+            </Button>
+          )}
+        </div>
         <div className='network-events__filters'>
           <TextField
             select

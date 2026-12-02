@@ -1,0 +1,227 @@
+.event-subscription
+  max-width 760px
+  margin 0 auto
+  padding 48px 16px 32px
+
+  h1
+    margin 0 0 8px
+
+  code
+    font-family 'IBM Plex Mono', monospace
+    font-size 13px
+
+.event-subscription__crumb
+  margin-bottom 8px
+  font-size 14px
+
+.event-subscription__lede
+  margin 0 0 16px
+  color #444
+
+.event-subscription__head
+  display flex
+  flex-wrap wrap
+  align-items center
+  justify-content space-between
+  gap 8px
+
+.event-subscription__notice
+  margin 12px 0
+  padding 10px 14px
+  background white
+  border 1px solid $borderColor
+  border-left 3px solid #4a90e2
+  font-size 14px
+
+  &.warning
+    border-left-color #d9a400
+
+  &.error
+    border-left-color #bf4f4f
+
+.event-subscription__heading
+  display flex
+  align-items center
+  gap 8px
+  margin 24px 0 8px
+  font-weight 600
+
+.event-subscription__step
+  display inline-flex
+  align-items center
+  justify-content center
+  width 22px
+  height 22px
+  border-radius 50%
+  background #222
+  color white
+  font-size 12px
+
+.event-subscription__panel
+  background white
+  border 1px solid $borderColor
+
+.event-subscription__panel--padded
+  display flex
+  flex-direction column
+  gap 12px
+  padding 12px 16px
+
+.event-subscription__stack
+  display flex
+  flex-direction column
+  gap 8px
+
+.event-subscription__inline
+  display flex
+  flex-wrap wrap
+  align-items center
+  gap 8px
+
+.event-subscription__row
+  display flex
+  flex-wrap wrap
+  align-items center
+  justify-content space-between
+  gap 8px
+  padding 2px 16px
+  border-bottom 1px solid $borderColor
+
+  &:last-child
+    border-bottom none
+
+.event-subscription__group-label
+  padding 10px 16px 2px
+  font-size 12px
+  font-weight 600
+  text-transform uppercase
+  color #666
+
+.event-subscription__note
+  font-size 13px
+  font-weight normal
+  text-transform none
+  color #777
+
+.event-subscription__helper
+  font-size 13px
+  color #666
+
+.event-subscription__error
+  color #bf4f4f
+
+.event-subscription__pills
+  display flex
+  flex-wrap wrap
+  gap 6px
+
+.event-subscription__choices
+  display flex
+  flex-direction column
+  align-items flex-start
+
+.event-subscription__severity
+  .MuiChip-label
+    text-transform capitalize
+    font-size 12px
+    font-weight 600
+    font-family 'IBM Plex Mono', monospace !important
+
+  &.info
+    background #E5F0F9
+
+  &.warning
+    background darken(#FEF8EA, 10%)
+
+  &.critical
+    background lighten(#FFEFE2, 20%)
+    color #bf4f4f
+    border 1px solid #bf4f4f
+
+.event-subscription__estimate
+  margin-top 8px
+  padding 10px 16px
+  background $backgroundColor
+  border 1px dashed $borderColor
+  font-size 14px
+
+.event-subscription__code
+  margin 0
+  padding 10px
+  overflow auto
+  background $backgroundColor
+  font-size 12px
+
+.event-subscription__secret
+  display flex
+  align-items center
+  gap 8px
+
+  code
+    flex 1
+    padding 6px 8px
+    overflow-wrap anywhere
+    background $backgroundColor
+
+.event-subscription__submit
+  display flex
+  flex-wrap wrap
+  align-items center
+  justify-content space-between
+  gap 12px
+  margin-top 20px
+
+.event-subscription__turnstile
+  min-height 65px
+
+.event-subscription__kv
+  display grid
+  grid-template-columns max-content 1fr
+  gap 6px 16px
+  margin 0
+  font-size 14px
+
+  dt
+    color #666
+
+  dd
+    margin 0
+
+.event-subscription__destination
+  display flex
+  flex-direction column
+  gap 6px
+  padding 12px 16px
+  border-bottom 1px solid $borderColor
+
+  &:last-child
+    border-bottom none
+
+.event-subscription__status-dot
+  display inline-block
+  width 8px
+  height 8px
+  margin-right 6px
+  border-radius 50%
+  background #3bb273
+
+  &.paused
+    background #d9a400
+
+  &.stopped
+    background #bf4f4f
+
+.event-subscription__table
+  width 100%
+  border-collapse collapse
+  font-size 13px
+
+  th
+  td
+    padding 6px 12px
+    text-align left
+    border-bottom 1px solid $borderColor
+
+  th
+    color #666
+    font-weight 600
