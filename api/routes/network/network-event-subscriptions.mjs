@@ -2,6 +2,7 @@ import express from 'express'
 
 import verify_turnstile_token from '#libs-server/network-event-subscriptions/verify-turnstile-token.mjs'
 import { send_network_event_webhook_test } from '#libs-server/network-event-subscriptions/send-network-event-webhook.mjs'
+import { NETWORK_EVENT_EMAIL_TAGS } from '#libs-server/network-event-subscriptions/send-network-event-email.mjs'
 import {
   generate_webhook_signing_secret,
   verify_standard_webhook
@@ -592,7 +593,9 @@ const load_recent_deliveries = async (db, destination_ids) => {
 // scheme), verified over the raw body, so server.mjs mounts this ahead of the
 // JSON parser. A permanent bounce, a complaint or a suppression disables the
 // email destination the message went to; a temporary bounce changes nothing.
-// An unknown email id is a no-op 200.
+// An email is found by its Resend email id, else by the row id tag the
+// sender attached (a 409-acknowledged send stored no email id). An unknown
+// email is a no-op 200.
 const REJECTION_EVENT_TYPES = [
   'email.bounced',
   'email.complained',
@@ -621,14 +624,34 @@ export const receive_email_events = handle(async (req, res) => {
     return refuse(400, 'invalid JSON')
   }
   const resend_email_id = event?.data?.email_id
+  const tag_id = (name) => {
+    const value = event?.data?.tags?.[name]
+    return typeof value === 'string' && UUID_RE.test(value) ? value : null
+  }
+  const tagged_batch_id = tag_id(NETWORK_EVENT_EMAIL_TAGS.email_batch_id)
+  const tagged_account_email_id = tag_id(
+    NETWORK_EVENT_EMAIL_TAGS.account_email_id
+  )
   const is_rejection =
     REJECTION_EVENT_TYPES.includes(event?.type) &&
     !(
       event.type === 'email.bounced' && event.data?.bounce?.type !== 'Permanent'
     )
-  if (!is_rejection || typeof resend_email_id !== 'string') {
+  const has_email_reference =
+    typeof resend_email_id === 'string' ||
+    tagged_batch_id ||
+    tagged_account_email_id
+  if (!is_rejection || !has_email_reference) {
     return res.status(200).send({ is_applied: false })
   }
+  // Matches a batch or account email row (aliased `alias`) by email id or tag.
+  const find_email = (query, alias, id_column, tagged_id) =>
+    query.where((builder) => {
+      if (typeof resend_email_id === 'string') {
+        builder.orWhere(`${alias}.resend_email_id`, resend_email_id)
+      }
+      if (tagged_id) builder.orWhere(`${alias}.${id_column}`, tagged_id)
+    })
 
   const now = new Date()
   const is_applied = await db.transaction(async (trx) => {
@@ -636,19 +659,24 @@ export const receive_email_events = handle(async (req, res) => {
     // contact address; an account email row holds its recipient's hash.
     let email_address_hash = null
     let subscription = null
-    const batch = await trx('network_event_email_batches as batch')
-      .join(
+    const batch = await find_email(
+      trx('network_event_email_batches as batch').join(
         'network_event_subscription_destinations as destination',
         'destination.network_event_subscription_destination_id',
         'batch.network_event_subscription_destination_id'
-      )
-      .where({ 'batch.resend_email_id': resend_email_id })
-      .first('destination.network_event_subscription_id')
+      ),
+      'batch',
+      'network_event_email_batch_id',
+      tagged_batch_id
+    ).first('destination.network_event_subscription_id')
     const account_email = batch
       ? null
-      : await trx('network_event_account_emails')
-          .where({ resend_email_id })
-          .first('email_address_hash', 'network_event_subscription_id')
+      : await find_email(
+          trx('network_event_account_emails as account_email'),
+          'account_email',
+          'network_event_account_email_id',
+          tagged_account_email_id
+        ).first('email_address_hash', 'network_event_subscription_id')
     const network_event_subscription_id =
       batch?.network_event_subscription_id ??
       account_email?.network_event_subscription_id

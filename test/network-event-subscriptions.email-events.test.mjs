@@ -194,6 +194,28 @@ describe('API /network/subscriptions/email-events', () => {
     expect(await destination_status()).to.equal('active')
   })
 
+  it('finds a batch with no email id by its row id tag', async () => {
+    await knex('network_event_email_batches').update({ resend_email_id: null })
+    const batch = await knex('network_event_email_batches').first(
+      'network_event_email_batch_id'
+    )
+    const res = await post_event({
+      type: 'email.bounced',
+      data: {
+        email_id: 'email-from-an-earlier-attempt',
+        tags: {
+          network_event_email_batch_id: batch.network_event_email_batch_id
+        },
+        bounce: { type: 'Permanent' }
+      }
+    })
+    expect(res).to.have.status(200)
+    expect(res.body.is_applied).to.equal(true)
+    expect(await destination_status()).to.equal(
+      'disabled_after_email_rejection'
+    )
+  })
+
   it('answers an unknown email id with a no-op 200', async () => {
     const res = await post_event({
       type: 'email.bounced',

@@ -24,6 +24,14 @@ import { SEND_OUTCOMES } from './process-network-event-deliveries.mjs'
 // worker's backlog alarm surfaces it. Any refusal throws with the provider's
 // message, and the worker retries on its schedule.
 
+// Each email carries its row id as a Resend tag, which Resend echoes in its
+// event webhooks. A send answered 409 invalid_idempotent_request has no
+// email id, so the event receiver maps that email's bounce by the tag.
+export const NETWORK_EVENT_EMAIL_TAGS = {
+  email_batch_id: 'network_event_email_batch_id',
+  account_email_id: 'network_event_account_email_id'
+}
+
 export const RESEND_EMAILS_URL = 'https://api.resend.com/emails'
 const RESEND_TIMEOUT_MS = 15 * 1000
 
@@ -44,6 +52,7 @@ const send_network_event_email = async ({
   html,
   text,
   headers,
+  tags,
   fetch_function = fetch
 }) => {
   const { resend_api_key, email_from_address } =
@@ -63,7 +72,12 @@ const send_network_event_email = async ({
       subject,
       html,
       text,
-      ...(headers ? { headers } : {})
+      ...(headers ? { headers } : {}),
+      ...(tags
+        ? {
+            tags: Object.entries(tags).map(([name, value]) => ({ name, value }))
+          }
+        : {})
     }),
     signal: AbortSignal.timeout(RESEND_TIMEOUT_MS)
   })
@@ -179,6 +193,10 @@ export const create_network_event_email_senders = ({
     })
     return send({
       idempotency_key: network_event_email_batch.network_event_email_batch_id,
+      tags: {
+        [NETWORK_EVENT_EMAIL_TAGS.email_batch_id]:
+          network_event_email_batch.network_event_email_batch_id
+      },
       to: network_event_subscription.contact_email_address,
       ...rendered
     })
@@ -242,6 +260,10 @@ export const create_network_event_email_senders = ({
     return send({
       idempotency_key:
         network_event_account_email.network_event_account_email_id,
+      tags: {
+        [NETWORK_EVENT_EMAIL_TAGS.account_email_id]:
+          network_event_account_email.network_event_account_email_id
+      },
       to,
       ...render_account_email({
         account_email_kind: kind,

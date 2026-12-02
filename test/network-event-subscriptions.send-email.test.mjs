@@ -48,6 +48,7 @@ describe('network event email sending', () => {
     const requests = []
     const result = await send_network_event_email({
       ...message,
+      tags: { network_event_email_batch_id: 'batch-1' },
       fetch_function: async (url, options) => {
         requests.push({ url, options })
         return json_response(200, { id: 'email-123' })
@@ -62,6 +63,9 @@ describe('network event email sending', () => {
     const body = JSON.parse(requests[0].options.body)
     expect(body.to).to.deep.equal(['subscriber@example.com'])
     expect(body.headers).to.deep.equal(message.headers)
+    expect(body.tags).to.deep.equal([
+      { name: 'network_event_email_batch_id', value: 'batch-1' }
+    ])
   })
 
   it('throws with the provider message on a 422', async () => {
@@ -166,6 +170,9 @@ describe('network event email sending', () => {
       )
       expect(batch.batch_status).to.equal('sent')
       expect(batch.resend_email_id).to.equal('email-456')
+      expect(sent[0].tags).to.deep.equal({
+        network_event_email_batch_id: batch.network_event_email_batch_id
+      })
       expect(sent[0].to).to.equal('subscriber@example.com')
       expect(sent[0].headers['List-Unsubscribe-Post']).to.equal(
         'List-Unsubscribe=One-Click'
