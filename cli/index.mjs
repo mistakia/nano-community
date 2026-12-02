@@ -78,14 +78,14 @@ const read_body = async (response) => {
 
 // Posts a signed body. A redirect is refused rather than followed, so a
 // signed message reaches only the origin the operator confirmed.
-async function post({ api_url, path, body }) {
+async function post({ api_url, path, body, headers = {} }) {
   let response
   let text
   try {
     response = await fetch(`${api_url}${path}`, {
       method: 'POST',
       body: JSON.stringify(body),
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       redirect: 'error',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     })
@@ -154,17 +154,26 @@ const create_payload = ({
 })
 
 // Shows every payload that will be signed and where it goes, then signs and
-// posts only on y. Returns whether it sent.
-const confirm_and_post = async ({ api_url, path, payloads, sign, sent }) => {
+// posts only on y. Returns the response, or null when cancelled. present
+// prints the response; by default all of it, under the sent label.
+const confirm_and_post = async ({
+  api_url,
+  path,
+  payloads,
+  sign,
+  sent,
+  headers,
+  present = (response) => console.log(`${sent}:`, reviewable(response))
+}) => {
   console.log(`This will be signed and sent to ${api_url}${path}:`)
   for (const payload of payloads) console.log(reviewable(payload))
   if (!(await confirm('Sign and send?'))) {
     console.log('Cancelled. Nothing was signed or sent.')
-    return false
+    return null
   }
-  const response = await post({ api_url, path, body: sign() })
-  console.log(`${sent}:`, reviewable(response))
-  return true
+  const response = await post({ api_url, path, body: sign(), headers })
+  present(response)
+  return response
 }
 
 const add_signing_key = {
@@ -572,6 +581,251 @@ const pledge = {
   }
 }
 
+// Network event subscriptions, managed by signing with the account key. The
+// server checks every field, so the CLI carries no list of event types.
+const SUBSCRIPTIONS_PATH = '/api/network/subscriptions/signed'
+const SUBSCRIPTION_ID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+const SUBSCRIPTION_FIELDS = [
+  {
+    name: 'representative_accounts',
+    message: 'Representative accounts, comma-separated (blank for every one):'
+  },
+  {
+    name: 'network_event_types',
+    message:
+      'Event types, comma-separated (see https://nano.community/docs/getting-started-devs/network-events-api):'
+  },
+  {
+    name: 'include_condition_ended_events',
+    message: 'Also send when a condition ends? (y/n):'
+  },
+  { name: 'contact_email_address', message: 'Contact email (blank for none):' },
+  {
+    name: 'email_cadence',
+    message:
+      'Email cadence: each_event, hourly_digest or daily_digest (blank for no email):'
+  },
+  {
+    name: 'webhook_urls',
+    message: 'Webhook URLs, comma-separated (blank for none):'
+  }
+]
+
+const split_list = (value) =>
+  value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+
+const parse_yes_no = (value, field) => {
+  const answer = value.trim().toLowerCase()
+  if (['y', 'yes'].includes(answer)) return true
+  if (['n', 'no'].includes(answer)) return false
+  throw new Error(`${field} must be y or n`)
+}
+
+// The answers as signed parameters. With skip_blank, a blank answer leaves
+// its field out, so an update changes only what was typed.
+const build_subscription_parameters = (
+  answers,
+  { skip_blank = false } = {}
+) => {
+  const parameters = {}
+  const is_set = (name) => !skip_blank || answers[name].trim() !== ''
+  if (is_set('representative_accounts')) {
+    const accounts = split_list(answers.representative_accounts)
+    parameters.representative_accounts = accounts.length ? accounts : null
+  }
+  if (is_set('network_event_types')) {
+    parameters.network_event_types = split_list(answers.network_event_types)
+  }
+  if (is_set('include_condition_ended_events')) {
+    parameters.include_condition_ended_events = parse_yes_no(
+      answers.include_condition_ended_events,
+      'include_condition_ended_events'
+    )
+  }
+  if (answers.contact_email_address.trim()) {
+    parameters.contact_email_address = answers.contact_email_address.trim()
+  }
+  return parameters
+}
+
+// key is read before any other prompt, as every command does, so a script
+// feeds it as the first line.
+const sign_subscription_action = async ({
+  api_url,
+  key: { private_key, nano_account_address },
+  action,
+  parameters,
+  headers,
+  sent,
+  present
+}) => {
+  const payload = create_payload({
+    account: nano_account_address,
+    action,
+    parameters
+  })
+  return confirm_and_post({
+    api_url,
+    path: SUBSCRIPTIONS_PATH,
+    payloads: [payload],
+    sign: () => sign_message({ payload, private_key }),
+    headers,
+    sent,
+    present
+  })
+}
+
+const check_subscription_id = (value) => {
+  const id = value.toLowerCase()
+  if (!SUBSCRIPTION_ID_RE.test(id)) {
+    throw new Error('network_event_subscription_id must be a UUID')
+  }
+  return id
+}
+
+const create_subscription = {
+  name: 'subscriptions create',
+  describe: 'Create a network event subscription owned by your account',
+  handler: async ({ api_url }) => {
+    const key = await load_private_key()
+    const answers = await ask_fields(SUBSCRIPTION_FIELDS)
+    const destinations = split_list(answers.webhook_urls).map(
+      (webhook_url) => ({
+        delivery_channel: 'webhook',
+        webhook_url
+      })
+    )
+    if (answers.email_cadence.trim()) {
+      destinations.unshift({
+        delivery_channel: 'email',
+        email_cadence: answers.email_cadence.trim()
+      })
+    }
+    await sign_subscription_action({
+      api_url,
+      key,
+      action: 'create_network_event_subscription',
+      parameters: { ...build_subscription_parameters(answers), destinations },
+      present: ({
+        management_token,
+        webhook_signing_secrets,
+        network_event_subscription
+      }) => {
+        console.log(
+          'Subscription created:',
+          reviewable(network_event_subscription)
+        )
+        // Secrets go to stderr, so output piped or redirected to a file does
+        // not carry them
+        console.error('Store these now. They are shown once and saved nowhere:')
+        console.error(`management token: ${management_token}`)
+        for (const secret of webhook_signing_secrets) {
+          console.error(
+            `webhook ${secret.network_event_subscription_destination_id} signing secret: ${secret.webhook_signing_secret}`
+          )
+        }
+      }
+    })
+  }
+}
+
+const list_subscriptions = {
+  name: 'subscriptions list',
+  describe: 'List the network event subscriptions your account owns',
+  handler: async ({ api_url }) => {
+    await sign_subscription_action({
+      api_url,
+      key: await load_private_key(),
+      action: 'list_network_event_subscriptions',
+      parameters: {},
+      sent: 'Subscriptions'
+    })
+  }
+}
+
+const update_subscription = {
+  name: 'subscriptions update',
+  args: ['network_event_subscription_id'],
+  describe:
+    'Change the filters, contact email or pause state of a subscription',
+  handler: async ({ api_url, args: [id] }) => {
+    const network_event_subscription_id = check_subscription_id(id)
+    const key = await load_private_key()
+    console.log('Leave a field blank to keep it.')
+    const answers = await ask_fields([
+      ...SUBSCRIPTION_FIELDS.filter(
+        ({ name }) => !['email_cadence', 'webhook_urls'].includes(name)
+      ),
+      {
+        name: 'subscription_status',
+        message: 'Status: active or paused (blank to keep):'
+      }
+    ])
+    const parameters = {
+      network_event_subscription_id,
+      ...build_subscription_parameters(answers, { skip_blank: true })
+    }
+    if (answers.subscription_status.trim()) {
+      parameters.subscription_status = answers.subscription_status.trim()
+    }
+    await sign_subscription_action({
+      api_url,
+      key,
+      action: 'update_network_event_subscription',
+      parameters,
+      sent: 'Subscription updated'
+    })
+  }
+}
+
+const delete_subscription = {
+  name: 'subscriptions delete',
+  args: ['network_event_subscription_id'],
+  describe: 'Delete a network event subscription',
+  handler: async ({ api_url, args: [id] }) => {
+    const network_event_subscription_id = check_subscription_id(id)
+    await sign_subscription_action({
+      api_url,
+      key: await load_private_key(),
+      action: 'delete_network_event_subscription',
+      parameters: { network_event_subscription_id },
+      sent: 'Subscription deleted'
+    })
+  }
+}
+
+const claim_subscription = {
+  name: 'subscriptions claim',
+  args: ['network_event_subscription_id'],
+  describe:
+    'Make your account the owner of a subscription you hold the manage link for',
+  handler: async ({ api_url, args: [id] }) => {
+    const network_event_subscription_id = check_subscription_id(id)
+    const key = await load_private_key()
+    // The token goes in a header, never in the signed message, so it is
+    // neither shown in the review nor kept in the message.
+    const management_token = (
+      (await ask_hidden(
+        'Management token (the part of the manage link after #, hidden):'
+      )) || ''
+    ).trim()
+    if (!management_token) throw new Error('A management token is required')
+    await sign_subscription_action({
+      api_url,
+      key,
+      action: 'claim_network_event_subscription',
+      parameters: { network_event_subscription_id },
+      headers: { 'Network-Event-Subscription-Token': management_token },
+      sent: 'Subscription claimed'
+    })
+  }
+}
+
 const COMMANDS = [
   add_signing_key,
   revoke_signing_key,
@@ -581,7 +835,12 @@ const COMMANDS = [
   update_representative_power_reading,
   report_representative_hardware,
   bind_nostr_key,
-  pledge
+  pledge,
+  create_subscription,
+  list_subscriptions,
+  update_subscription,
+  delete_subscription,
+  claim_subscription
 ]
 
 const usage = (command) => {
@@ -627,8 +886,14 @@ export async function main(argv, { api_url = API_URL } = {}) {
     console.log(version)
     return 0
   }
-  const [name, ...args] = positionals
-  const command = COMMANDS.find((c) => c.name === name)
+  // A command is one word, or two for a group such as `subscriptions list`
+  const [name, ...rest] = positionals
+  let command = COMMANDS.find((c) => c.name === name)
+  let args = rest
+  if (!command && rest.length) {
+    command = COMMANDS.find((c) => c.name === `${name} ${rest[0]}`)
+    if (command) args = rest.slice(1)
+  }
   if (values.help) {
     console.log(usage(command))
     return 0
