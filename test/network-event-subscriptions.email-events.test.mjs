@@ -1,0 +1,128 @@
+/* global describe before beforeEach after it */
+import chai from 'chai'
+import chaiHTTP from 'chai-http'
+
+import server from '#api/server.mjs'
+import config from '#config'
+import knex from '#db'
+import {
+  generate_webhook_signing_secret,
+  sign_standard_webhook
+} from '#libs-server/network-event-subscriptions/sign-standard-webhook.mjs'
+import { mochaGlobalSetup } from './global.mjs'
+import {
+  insert_test_subscription,
+  reset_network_event_subscriptions
+} from './utils/network-event-subscription-fixtures.mjs'
+
+chai.use(chaiHTTP)
+const expect = chai.expect
+
+const PATH = '/api/network/subscriptions/email-events'
+
+describe('API /network/subscriptions/email-events', () => {
+  const delivery_config = config.network_event_delivery
+  const original_secret = delivery_config.resend_webhook_signing_secret
+  const secret = generate_webhook_signing_secret()
+
+  const post_event = (event, { signing_secret = secret } = {}) => {
+    const payload = JSON.stringify(event)
+    const signed = sign_standard_webhook({
+      secrets: [signing_secret],
+      message_id: 'msg_1',
+      timestamp_seconds: Math.floor(Date.now() / 1000),
+      payload
+    })
+    return chai
+      .request(server)
+      .post(PATH)
+      .set('content-type', 'application/json')
+      .set('svix-id', signed['webhook-id'])
+      .set('svix-timestamp', signed['webhook-timestamp'])
+      .set('svix-signature', signed['webhook-signature'])
+      .send(payload)
+  }
+
+  let destination_id
+  const insert_sent_batch = async () => {
+    const { destinations } = await insert_test_subscription({
+      destinations: [{ delivery_channel: 'email', email_cadence: 'each_event' }]
+    })
+    destination_id = destinations[0].network_event_subscription_destination_id
+    await knex('network_event_email_batches').insert({
+      network_event_subscription_destination_id: destination_id,
+      batch_status: 'sent',
+      sent_at: new Date(),
+      next_attempt_at: new Date(),
+      resend_email_id: 'email-known'
+    })
+  }
+  const destination_status = async () =>
+    (
+      await knex('network_event_subscription_destinations')
+        .where({ network_event_subscription_destination_id: destination_id })
+        .first()
+    ).destination_status
+
+  before(async () => {
+    await mochaGlobalSetup()
+    delivery_config.resend_webhook_signing_secret = secret
+  })
+  beforeEach(async () => {
+    await reset_network_event_subscriptions()
+    await insert_sent_batch()
+  })
+  after(async () => {
+    delivery_config.resend_webhook_signing_secret = original_secret
+    await reset_network_event_subscriptions()
+  })
+
+  it('disables the email destination on a permanent bounce', async () => {
+    const res = await post_event({
+      type: 'email.bounced',
+      data: { email_id: 'email-known', bounce: { type: 'Permanent' } }
+    })
+    expect(res).to.have.status(200)
+    expect(res.body.is_applied).to.equal(true)
+    expect(await destination_status()).to.equal(
+      'disabled_after_email_rejection'
+    )
+  })
+
+  it('disables it on a complaint and ignores a temporary bounce', async () => {
+    const temporary = await post_event({
+      type: 'email.bounced',
+      data: { email_id: 'email-known', bounce: { type: 'Temporary' } }
+    })
+    expect(temporary.body.is_applied).to.equal(false)
+    expect(await destination_status()).to.equal('active')
+    await post_event({
+      type: 'email.complained',
+      data: { email_id: 'email-known' }
+    })
+    expect(await destination_status()).to.equal(
+      'disabled_after_email_rejection'
+    )
+  })
+
+  it('refuses a bad signature with 401', async () => {
+    const res = await post_event(
+      {
+        type: 'email.bounced',
+        data: { email_id: 'email-known', bounce: { type: 'Permanent' } }
+      },
+      { signing_secret: generate_webhook_signing_secret() }
+    )
+    expect(res).to.have.status(401)
+    expect(await destination_status()).to.equal('active')
+  })
+
+  it('answers an unknown email id with a no-op 200', async () => {
+    const res = await post_event({
+      type: 'email.bounced',
+      data: { email_id: 'email-unknown', bounce: { type: 'Permanent' } }
+    })
+    expect(res).to.have.status(200)
+    expect(res.body.is_applied).to.equal(false)
+  })
+})

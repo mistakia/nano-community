@@ -4,11 +4,11 @@ import db from '#db'
 import report_job from '#libs-server/report-job.mjs'
 import enqueue_network_event_deliveries from '#libs-server/network-event-subscriptions/enqueue-network-event-deliveries.mjs'
 import process_network_event_deliveries, {
-  SEND_OUTCOMES,
   prune_network_event_subscription_rows
 } from '#libs-server/network-event-subscriptions/process-network-event-deliveries.mjs'
 import summarize_network_event_delivery_health from '#libs-server/network-event-subscriptions/summarize-network-event-delivery-health.mjs'
 import { send_network_event_webhook } from '#libs-server/network-event-subscriptions/send-network-event-webhook.mjs'
+import { create_network_event_email_senders } from '#libs-server/network-event-subscriptions/send-network-event-email.mjs'
 import { reencrypt_keyring_columns } from '#libs-server/network-event-subscriptions/network-event-subscription-secrets.mjs'
 
 // The network event subscription worker: every 15 seconds it enqueues new
@@ -26,16 +26,11 @@ const HEARTBEAT_MINUTES = 5
 const MAINTENANCE_MINUTES = 60
 const ENQUEUE_BATCH_SIZE = 500
 
-// Email is sent by the email channel; until it is configured every alert and
-// account email stays pending, and the backlog alarm surfaces it.
-const send_email_not_configured = async () => ({
-  outcome: SEND_OUTCOMES.not_configured
-})
-
+// Without a Resend key the email senders report not configured: alert and
+// account emails stay pending and the backlog alarm surfaces them.
 const senders = {
   send_webhook: send_network_event_webhook,
-  send_email_batch: send_email_not_configured,
-  send_account_email: send_email_not_configured
+  ...create_network_event_email_senders({ db })
 }
 
 const has_activity = (result) =>

@@ -2,7 +2,11 @@ import express from 'express'
 
 import verify_turnstile_token from '#libs-server/network-event-subscriptions/verify-turnstile-token.mjs'
 import { send_network_event_webhook_test } from '#libs-server/network-event-subscriptions/send-network-event-webhook.mjs'
-import { generate_webhook_signing_secret } from '#libs-server/network-event-subscriptions/sign-standard-webhook.mjs'
+import {
+  generate_webhook_signing_secret,
+  verify_standard_webhook
+} from '#libs-server/network-event-subscriptions/sign-standard-webhook.mjs'
+import config from '#config'
 import {
   WebhookAddressRefused,
   parse_webhook_url
@@ -551,6 +555,89 @@ const load_recent_deliveries = async (db, destination_ids) => {
   )
   return result.rows.map(({ recent_rank, ...row }) => row)
 }
+
+// Resend's signed delivery events (Svix headers, the Standard Webhooks
+// scheme), verified over the raw body, so server.mjs mounts this ahead of the
+// JSON parser. A permanent bounce, a complaint or a suppression disables the
+// email destination the message went to; a temporary bounce changes nothing.
+// An unknown email id is a no-op 200.
+const REJECTION_EVENT_TYPES = [
+  'email.bounced',
+  'email.complained',
+  'email.suppressed'
+]
+
+export const receive_email_events = handle(async (req, res) => {
+  const { db } = req.app.locals
+  const secret = config.network_event_delivery?.resend_webhook_signing_secret
+  if (!secret) refuse(503, 'email events are not configured')
+  const payload = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : ''
+  if (
+    !verify_standard_webhook({
+      secret,
+      headers: req.headers,
+      payload,
+      header_prefix: 'svix'
+    })
+  ) {
+    refuse(401, 'invalid signature')
+  }
+  let event
+  try {
+    event = JSON.parse(payload)
+  } catch {
+    return refuse(400, 'invalid JSON')
+  }
+  const resend_email_id = event?.data?.email_id
+  const is_rejection =
+    REJECTION_EVENT_TYPES.includes(event?.type) &&
+    !(
+      event.type === 'email.bounced' && event.data?.bounce?.type !== 'Permanent'
+    )
+  if (!is_rejection || typeof resend_email_id !== 'string') {
+    return res.status(200).send({ is_applied: false })
+  }
+
+  const now = new Date()
+  const is_applied = await db.transaction(async (trx) => {
+    const batch = await trx('network_event_email_batches')
+      .where({ resend_email_id })
+      .first('network_event_subscription_destination_id')
+    let destination_ids = batch
+      ? [batch.network_event_subscription_destination_id]
+      : []
+    if (!batch) {
+      const account_email = await trx('network_event_account_emails')
+        .where({ resend_email_id })
+        .whereNotNull('network_event_subscription_id')
+        .first('network_event_subscription_id')
+      if (account_email) {
+        const rows = await trx('network_event_subscription_destinations')
+          .where({
+            network_event_subscription_id:
+              account_email.network_event_subscription_id,
+            delivery_channel: DELIVERY_CHANNELS.email
+          })
+          .select('network_event_subscription_destination_id')
+        destination_ids = rows.map(
+          (row) => row.network_event_subscription_destination_id
+        )
+      }
+    }
+    if (!destination_ids.length) return false
+    await trx('network_event_subscription_destinations')
+      .whereIn('network_event_subscription_destination_id', destination_ids)
+      .update({
+        destination_status: DESTINATION_STATUSES.disabled_after_email_rejection
+      })
+    await cancel_pending_work({ db: trx, destination_ids, now })
+    return true
+  })
+  req.app.locals.logger(
+    `email event ${event.type} ${is_applied ? 'disabled an email destination' : 'matched no destination'}`
+  )
+  res.status(200).send({ is_applied })
+})
 
 // Read-only
 

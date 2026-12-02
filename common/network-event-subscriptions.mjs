@@ -75,3 +75,32 @@ export const DELIVERY_CLAIM_LEASE_MINUTES = 2
 export const CONFIRMATION_EXPIRY_HOURS = 24
 export const TIMED_PAUSE_HOURS = 24
 export const WEBHOOK_SECRET_ROTATION_OVERLAP_HOURS = 24
+
+export const MANAGE_PAGE_PATH = '/network-events/subscriptions/manage'
+
+// The manage page reads everything from the URL fragment, which browsers never
+// send to a server or CDN, so tokens stay out of request logs. The fragment is
+// a query string: subscription and token, plus confirmation (the emailed
+// confirmation token), action=pause-24h from an email footer, or unsubscribe
+// (the unsubscribe token) on its own.
+export const build_manage_url = ({
+  site_url,
+  network_event_subscription_id,
+  management_token,
+  confirmation_token,
+  action
+}) => {
+  const fragment = new URLSearchParams({
+    subscription: network_event_subscription_id,
+    token: management_token
+  })
+  if (confirmation_token) fragment.set('confirmation', confirmation_token)
+  if (action) fragment.set('action', action)
+  return `${site_url}${MANAGE_PAGE_PATH}#${fragment}`
+}
+
+export const build_unsubscribe_page_url = ({ site_url, unsubscribe_token }) =>
+  `${site_url}${MANAGE_PAGE_PATH}#${new URLSearchParams({ unsubscribe: unsubscribe_token })}`
+
+export const parse_manage_fragment = (fragment) =>
+  Object.fromEntries(new URLSearchParams(fragment.replace(/^#/, '')))

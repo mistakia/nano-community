@@ -23,7 +23,10 @@ import cache from '#api/cache.mjs'
 import db from '#db'
 import { setupCron } from '#api/cron.mjs'
 import serve_client from '#api/serve-client.mjs'
-import { redact_logged_url } from '#api/routes/network/network-event-subscriptions.mjs'
+import {
+  receive_email_events,
+  redact_logged_url
+} from '#api/routes/network/network-event-subscriptions.mjs'
 // import sockets from './sockets'
 
 setupCron()
@@ -97,6 +100,13 @@ api.use(morganDebug('api', 'combined'))
 
 api.enable('etag')
 api.disable('x-powered-by')
+// Resend's signed email events are verified over the raw body, so the route
+// reads it before the JSON parser does.
+api.post(
+  '/api/network/subscriptions/email-events',
+  express.raw({ type: 'application/json', limit: '256kb' }),
+  receive_email_events
+)
 api.use(bodyParser.json())
 // Only API and data responses compress per request and carry CORS. Client
 // build responses are precompressed, and a reflected Access-Control-Allow-Origin
