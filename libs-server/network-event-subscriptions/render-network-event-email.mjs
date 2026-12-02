@@ -6,6 +6,7 @@ import {
   ACCOUNT_EMAIL_KINDS,
   CONFIRMATION_EXPIRY_HOURS,
   TIMED_PAUSE_HOURS,
+  build_confirmation_page_url,
   build_manage_url,
   build_unsubscribe_page_url
 } from '#common/network-event-subscriptions.mjs'
@@ -224,7 +225,8 @@ export const render_account_email = ({
         ],
         links: [
           {
-            url: manage_link(entry, {
+            url: build_confirmation_page_url({
+              site_url,
               confirmation_token: entry.confirmation_token
             }),
             label: 'Confirm this address'

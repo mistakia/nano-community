@@ -161,6 +161,10 @@ api.post(
   ],
   subscriptionSendLimiter
 )
+api.patch(
+  '/api/network/subscriptions/:network_event_subscription_id',
+  subscriptionSendLimiter
+)
 api.use('/api/network', networkReadLimiter, routes.network)
 api.use('/api/github', routes.github)
 api.use('/api/auth', speedLimiter, routes.auth)

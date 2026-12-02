@@ -269,10 +269,19 @@ describe('API /network/subscriptions', () => {
         .post(`${BASE}/email-confirmation`)
         .send({ confirmation_token: await confirmation_token_of(id) })
 
-      const patch = await as_owner(
+      const without_turnstile = await as_owner(
         chai.request(server).patch(`${BASE}/${id}`),
         body.management_token
       ).send({ contact_email_address: 'new-address@example.com' })
+      expect(without_turnstile).to.have.status(400)
+
+      const patch = await as_owner(
+        chai.request(server).patch(`${BASE}/${id}`),
+        body.management_token
+      ).send({
+        contact_email_address: 'new-address@example.com',
+        turnstile_token: 'pass'
+      })
       expect(patch).to.have.status(200)
       expect(patch.body.contact_email_address).to.equal(CONTACT)
       expect(patch.body.pending_contact_email_address).to.equal(

@@ -1055,6 +1055,11 @@ router.patch(
   handle(async (req, res) => {
     const { db } = req.app.locals
     const subscription = await load_authorized_subscription(req)
+    // A contact change sends an email to the new address, so the unsigned
+    // route gates it like every other email-sending request.
+    if (req.body?.contact_email_address !== undefined) {
+      await require_turnstile(req)
+    }
     const now = new Date()
     const updated = await db.transaction((trx) =>
       update_subscription({ trx, subscription, body: req.body ?? {}, now })
