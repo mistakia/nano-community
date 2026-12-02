@@ -1032,8 +1032,8 @@ export default function NetworkEventSubscriptionsManagePage() {
   return (
     <>
       <Seo
-        title='Manage Nano Network Event Alert'
-        description='Manage a nano.community network event alert'
+        title='Manage a Nano Alert Subscription'
+        description='Manage a nano.community alert subscription for network events'
         tags={['nano', 'network', 'events', 'alerts']}
       />
       <div className='event-subscription'>{content}</div>

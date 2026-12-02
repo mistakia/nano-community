@@ -45,8 +45,8 @@ export default function NetworkEventSubscriptionsFindPage() {
   return (
     <>
       <Seo
-        title='Find My Nano Network Event Alerts'
-        description='Email yourself the manage links for your nano.community network event alerts'
+        title='Find My Nano Alert Subscriptions'
+        description='Email yourself the manage links for your nano.community alert subscriptions'
         tags={['nano', 'network', 'events', 'alerts']}
       />
       <div className='event-subscription'>

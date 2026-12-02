@@ -567,7 +567,7 @@ export default function NetworkEventSubscriptionsPage() {
   return (
     <>
       <Seo
-        title='Get Nano Network Event Alerts'
+        title='Get Alerts for Nano Network Events'
         description='Get Nano representative network events by email or webhook: offline, not voting, falling behind, version and node changes'
         tags={['nano', 'network', 'events', 'alerts', 'webhook', 'email']}
       />
