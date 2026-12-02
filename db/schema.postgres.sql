@@ -756,3 +756,248 @@ CREATE INDEX IF NOT EXISTS network_event_coverage_producer_ended_at_idx
   ON public.network_event_coverage (producer, coverage_ended_at DESC);
 
 GRANT SELECT ON public.network_event_coverage TO nano_production_reader;
+
+-- 16. Network event subscriptions. A subscription is a standing request:
+--     filters plus up to one email and three webhook destinations. The
+--     network-event-delivery worker (network-event-delivery.mjs) reads public
+--     events after network_event_delivery_cursor, writes one delivery per
+--     matching active destination and advances the cursor in one transaction,
+--     then lease-claims due deliveries, email batches and account emails.
+--     Deleting a subscription, removing its last destination or letting its
+--     confirmation expire deletes the row, and everything below it cascades.
+--     Each token is stored twice: a SHA-256 hash that a request is matched
+--     against, and a keyring ciphertext ('<key id>:<AES-256-GCM>') the worker
+--     renders into emails, because every alert email carries the manage and
+--     unsubscribe links. Contact addresses are personal data: none of these
+--     tables is archived or granted to the reader role; the backup role reads
+--     them through the section 11 default privileges.
+CREATE TABLE IF NOT EXISTS public.network_event_subscriptions (
+  network_event_subscription_id  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  -- Null means every representative, including ones that appear later.
+  representative_accounts        text[]
+    CHECK (representative_accounts IS NULL
+      OR cardinality(representative_accounts) BETWEEN 1 AND 25),
+  -- Public types only, checked against the registry by the route.
+  network_event_types            text[] NOT NULL
+    CHECK (cardinality(network_event_types) >= 1),
+  include_condition_ended_events boolean NOT NULL DEFAULT true,
+  contact_email_address          text,
+  pending_contact_email_address  text,
+  owner_account                  char(65),
+  management_token_hash          text NOT NULL,
+  management_token_encrypted     text NOT NULL,
+  unsubscribe_token_hash         text NOT NULL,
+  unsubscribe_token_encrypted    text NOT NULL,
+  confirmation_token_hash        text,
+  confirmation_token_encrypted   text,
+  -- Keyed HMAC of the creating IP; null for signed creates.
+  created_by_visitor_hash        text,
+  subscription_status            text NOT NULL
+    CHECK (subscription_status IN ('pending_confirmation', 'active', 'paused')),
+  -- Set for a timed pause; the worker resumes the subscription when it passes.
+  pause_ends_at                  timestamptz,
+  confirmation_expires_at        timestamptz,
+  created_at                     timestamptz NOT NULL DEFAULT now(),
+  confirmed_at                   timestamptz,
+  CHECK (contact_email_address IS NOT NULL OR owner_account IS NOT NULL),
+  CHECK (pending_contact_email_address IS NULL OR contact_email_address IS NOT NULL),
+  CHECK (pause_ends_at IS NULL OR subscription_status = 'paused'),
+  CHECK ((confirmation_token_hash IS NULL) = (confirmation_token_encrypted IS NULL)),
+  CHECK (subscription_status <> 'pending_confirmation'
+    OR (confirmation_token_hash IS NOT NULL AND confirmation_expires_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS network_event_subscriptions_management_token_hash_uniq
+  ON public.network_event_subscriptions (management_token_hash);
+CREATE UNIQUE INDEX IF NOT EXISTS network_event_subscriptions_unsubscribe_token_hash_uniq
+  ON public.network_event_subscriptions (unsubscribe_token_hash);
+CREATE UNIQUE INDEX IF NOT EXISTS network_event_subscriptions_confirmation_token_hash_uniq
+  ON public.network_event_subscriptions (confirmation_token_hash)
+  WHERE confirmation_token_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS network_event_subscriptions_contact_email_address_idx
+  ON public.network_event_subscriptions (contact_email_address);
+CREATE INDEX IF NOT EXISTS network_event_subscriptions_owner_account_idx
+  ON public.network_event_subscriptions (owner_account);
+CREATE INDEX IF NOT EXISTS network_event_subscriptions_visitor_hash_created_at_idx
+  ON public.network_event_subscriptions (created_by_visitor_hash, created_at);
+CREATE INDEX IF NOT EXISTS network_event_subscriptions_status_idx
+  ON public.network_event_subscriptions (subscription_status);
+
+-- At most one email destination per subscription (a partial unique index) and
+-- three webhooks (counted by the route inside the insert transaction). The
+-- email destination sends to the subscription's contact_email_address.
+CREATE TABLE IF NOT EXISTS public.network_event_subscription_destinations (
+  network_event_subscription_destination_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  network_event_subscription_id uuid NOT NULL
+    REFERENCES public.network_event_subscriptions ON DELETE CASCADE,
+  delivery_channel                           text NOT NULL
+    CHECK (delivery_channel IN ('email', 'webhook')),
+  email_cadence                              text
+    CHECK (email_cadence IN ('each_event', 'hourly_digest', 'daily_digest')),
+  webhook_url                                text,
+  webhook_signing_secret_encrypted           text,
+  previous_webhook_signing_secret_encrypted  text,
+  previous_webhook_signing_secret_expires_at timestamptz,
+  destination_status                         text NOT NULL DEFAULT 'active'
+    CHECK (destination_status IN (
+      'active', 'paused', 'disabled_after_failures', 'disabled_after_email_rejection'
+    )),
+  consecutive_failure_began_at               timestamptz,
+  last_delivered_at                          timestamptz,
+  last_response_status_code                  integer,
+  created_at                                 timestamptz NOT NULL DEFAULT now(),
+  CHECK (
+    (delivery_channel = 'email'
+      AND email_cadence IS NOT NULL
+      AND webhook_url IS NULL
+      AND webhook_signing_secret_encrypted IS NULL
+      AND previous_webhook_signing_secret_encrypted IS NULL
+      AND destination_status <> 'disabled_after_failures')
+    OR
+    (delivery_channel = 'webhook'
+      AND email_cadence IS NULL
+      AND webhook_url IS NOT NULL
+      AND webhook_signing_secret_encrypted IS NOT NULL
+      AND destination_status <> 'disabled_after_email_rejection')
+  ),
+  CHECK ((previous_webhook_signing_secret_encrypted IS NULL)
+    = (previous_webhook_signing_secret_expires_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS network_event_subscription_destinations_subscription_idx
+  ON public.network_event_subscription_destinations (network_event_subscription_id);
+CREATE UNIQUE INDEX IF NOT EXISTS network_event_subscription_destinations_one_email_uniq
+  ON public.network_event_subscription_destinations (network_event_subscription_id)
+  WHERE delivery_channel = 'email';
+
+-- One alert email. Membership is frozen at creation and the batch id is the
+-- Resend Idempotency-Key, so a retry resends exactly the same content.
+CREATE TABLE IF NOT EXISTS public.network_event_email_batches (
+  network_event_email_batch_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  network_event_subscription_destination_id uuid NOT NULL
+    REFERENCES public.network_event_subscription_destinations ON DELETE CASCADE,
+  batch_status       text NOT NULL DEFAULT 'pending'
+    CHECK (batch_status IN ('pending', 'sent', 'abandoned')),
+  attempt_count      integer NOT NULL DEFAULT 0,
+  next_attempt_at    timestamptz NOT NULL,
+  last_attempt_error text,
+  resend_email_id    text,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  sent_at            timestamptz,
+  CHECK ((batch_status = 'sent') = (sent_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS network_event_email_batches_pending_next_attempt_at_idx
+  ON public.network_event_email_batches (next_attempt_at)
+  WHERE batch_status = 'pending';
+CREATE INDEX IF NOT EXISTS network_event_email_batches_destination_sent_at_idx
+  ON public.network_event_email_batches (network_event_subscription_destination_id, sent_at);
+CREATE INDEX IF NOT EXISTS network_event_email_batches_resend_email_id_idx
+  ON public.network_event_email_batches (resend_email_id)
+  WHERE resend_email_id IS NOT NULL;
+
+-- Every email that is not an alert. The rows are the send queue and the
+-- per-address rate record (email_address_hash is a keyed HMAC). The address is
+-- read from the subscription at send time; a manage_link_recovery row, which
+-- spans subscriptions, holds it in recovery_email_address_encrypted until the
+-- row leaves pending.
+CREATE TABLE IF NOT EXISTS public.network_event_account_emails (
+  network_event_account_email_id   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  account_email_kind               text NOT NULL
+    CHECK (account_email_kind IN (
+      'subscription_confirmation', 'contact_email_change_confirmation',
+      'manage_link_recovery', 'webhook_created', 'webhook_disabled_notice'
+    )),
+  email_address_hash               text NOT NULL,
+  network_event_subscription_id    uuid
+    REFERENCES public.network_event_subscriptions ON DELETE CASCADE,
+  recovery_email_address_encrypted text,
+  email_status                     text NOT NULL DEFAULT 'pending'
+    CHECK (email_status IN ('pending', 'sent', 'abandoned')),
+  attempt_count                    integer NOT NULL DEFAULT 0,
+  next_attempt_at                  timestamptz NOT NULL DEFAULT now(),
+  last_attempt_error               text,
+  resend_email_id                  text,
+  created_at                       timestamptz NOT NULL DEFAULT now(),
+  sent_at                          timestamptz,
+  CHECK ((account_email_kind = 'manage_link_recovery')
+    = (network_event_subscription_id IS NULL)),
+  CHECK (recovery_email_address_encrypted IS NULL
+    OR (account_email_kind = 'manage_link_recovery' AND email_status = 'pending')),
+  CHECK (account_email_kind <> 'manage_link_recovery' OR email_status <> 'pending'
+    OR recovery_email_address_encrypted IS NOT NULL),
+  CHECK ((email_status = 'sent') = (sent_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS network_event_account_emails_pending_next_attempt_at_idx
+  ON public.network_event_account_emails (next_attempt_at)
+  WHERE email_status = 'pending';
+CREATE INDEX IF NOT EXISTS network_event_account_emails_address_hash_created_at_idx
+  ON public.network_event_account_emails (email_address_hash, created_at);
+CREATE INDEX IF NOT EXISTS network_event_account_emails_subscription_idx
+  ON public.network_event_account_emails (network_event_subscription_id);
+CREATE INDEX IF NOT EXISTS network_event_account_emails_resend_email_id_idx
+  ON public.network_event_account_emails (resend_email_id)
+  WHERE resend_email_id IS NOT NULL;
+
+-- One row per (destination, event). next_attempt_at is the first due time
+-- (after any hold-down or digest boundary), the retry time and the claim lease.
+CREATE TABLE IF NOT EXISTS public.network_event_deliveries (
+  network_event_delivery_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  network_event_subscription_destination_id uuid NOT NULL
+    REFERENCES public.network_event_subscription_destinations ON DELETE CASCADE,
+  network_event_id          text NOT NULL
+    REFERENCES public.network_events ON DELETE CASCADE,
+  delivery_status           text NOT NULL DEFAULT 'pending'
+    CHECK (delivery_status IN (
+      'pending', 'delivered', 'suppressed_by_hold_down', 'cancelled_by_pause', 'abandoned'
+    )),
+  next_attempt_at           timestamptz NOT NULL,
+  attempt_count             integer NOT NULL DEFAULT 0,
+  last_attempt_error        text,
+  last_response_status_code integer,
+  delivered_at              timestamptz,
+  network_event_email_batch_id uuid
+    REFERENCES public.network_event_email_batches ON DELETE SET NULL,
+  created_at                timestamptz NOT NULL DEFAULT now(),
+  -- When the row left pending, for the heartbeat's last-hour counts and
+  -- retention.
+  settled_at                timestamptz,
+  CHECK ((delivery_status = 'delivered') = (delivered_at IS NOT NULL)),
+  CHECK ((delivery_status = 'pending') = (settled_at IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS network_event_deliveries_destination_event_uniq
+  ON public.network_event_deliveries
+    (network_event_subscription_destination_id, network_event_id);
+CREATE INDEX IF NOT EXISTS network_event_deliveries_pending_next_attempt_at_idx
+  ON public.network_event_deliveries (next_attempt_at)
+  WHERE delivery_status = 'pending';
+CREATE INDEX IF NOT EXISTS network_event_deliveries_destination_created_at_idx
+  ON public.network_event_deliveries
+    (network_event_subscription_destination_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS network_event_deliveries_batch_idx
+  ON public.network_event_deliveries (network_event_email_batch_id)
+  WHERE network_event_email_batch_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS network_event_deliveries_event_idx
+  ON public.network_event_deliveries (network_event_id);
+CREATE INDEX IF NOT EXISTS network_event_deliveries_settled_at_idx
+  ON public.network_event_deliveries (settled_at)
+  WHERE settled_at IS NOT NULL;
+
+-- The worker's position on network_event_sequence. One row, seeded at the
+-- current maximum so a new install starts from now; the insert never
+-- overwrites, so re-applying this file never moves it.
+CREATE TABLE IF NOT EXISTS public.network_event_delivery_cursor (
+  is_singleton                boolean PRIMARY KEY DEFAULT true CHECK (is_singleton),
+  last_network_event_sequence bigint NOT NULL,
+  updated_at                  timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO public.network_event_delivery_cursor (last_network_event_sequence)
+SELECT coalesce(max(network_event_sequence), 0) FROM public.network_events
+ON CONFLICT DO NOTHING;
+
+-- Digests of accepted signed subscription requests, inserted in the action's
+-- transaction so a replay conflicts. The worker prunes rows older than 25
+-- minutes: twice the +-600 s signing window plus margin.
+CREATE TABLE IF NOT EXISTS public.accepted_community_request_digests (
+  message_digest text PRIMARY KEY,
+  accepted_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS accepted_community_request_digests_accepted_at_idx
+  ON public.accepted_community_request_digests (accepted_at);
