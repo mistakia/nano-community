@@ -487,6 +487,9 @@ describe('API /network/subscriptions', () => {
       const webhook = body.network_event_subscription.destinations.find(
         (destination) => destination.delivery_channel === 'webhook'
       )
+      await knex('network_event_subscriptions')
+        .where({ network_event_subscription_id: id })
+        .update({ subscription_status: 'active' })
       const test = () =>
         as_owner(
           chai
@@ -506,6 +509,33 @@ describe('API /network/subscriptions', () => {
       expect(await test()).to.have.status(429)
       expect(tested).to.have.length(1)
       expect(await knex('network_event_deliveries')).to.have.length(0)
+    })
+
+    it('refuses a test on an unconfirmed subscription', async () => {
+      const tested = []
+      network_event_subscription_services.send_network_event_webhook_test =
+        async (input) => {
+          tested.push(input)
+          return { response_status_code: 204, duration_ms: 12, error: null }
+        }
+      const { body } = await create()
+      const id = body.network_event_subscription.network_event_subscription_id
+      const webhook = body.network_event_subscription.destinations.find(
+        (destination) => destination.delivery_channel === 'webhook'
+      )
+      await knex('network_event_subscriptions')
+        .where({ network_event_subscription_id: id })
+        .update({ subscription_status: 'pending_confirmation' })
+      const res = await as_owner(
+        chai
+          .request(server)
+          .post(
+            `${BASE}/${id}/destinations/${webhook.network_event_subscription_destination_id}/test`
+          ),
+        body.management_token
+      )
+      expect(res).to.have.status(409)
+      expect(tested).to.have.length(0)
     })
 
     it('returns the last 20 deliveries per destination', async () => {

@@ -1392,6 +1392,13 @@ router.post(
     if (destination.delivery_channel !== DELIVERY_CHANNELS.webhook) {
       refuse(400, 'only webhook destinations can be tested')
     }
+    // An unconfirmed subscription sends nothing, a test included.
+    if (
+      subscription.subscription_status ===
+      SUBSCRIPTION_STATUSES.pending_confirmation
+    ) {
+      refuse(409, 'confirm the subscription before sending a test')
+    }
     const now_ms = Date.now()
     const destination_id = destination.network_event_subscription_destination_id
     const last_test_at = last_test_at_by_destination.get(destination_id)
