@@ -5,6 +5,7 @@ import knex from '#db'
 import enqueue_network_event_deliveries from '#libs-server/network-event-subscriptions/enqueue-network-event-deliveries.mjs'
 import process_network_event_deliveries, {
   SEND_OUTCOMES,
+  SendFailure,
   get_retry_at,
   prune_network_event_subscription_rows
 } from '#libs-server/network-event-subscriptions/process-network-event-deliveries.mjs'
@@ -227,6 +228,46 @@ describe('network event delivery processing', () => {
       ).to.deep.equal([2])
     })
 
+    it('sends one hourly_digest per hour when a row due before the boundary is enqueued after its digest went', async () => {
+      await insert_test_subscription({
+        destinations: [
+          { delivery_channel: 'email', email_cadence: 'hourly_digest' }
+        ]
+      })
+      const { calls, senders } = create_senders()
+      await insert_events([fork(5)])
+      await run_cycle({ now: at(5), senders })
+      // 11:00:10: the 11:00 digest goes.
+      await run_cycle({ now: at(60 + 10 / 60), senders })
+      expect(calls.email_batches).to.have.length(1)
+      // A began row observed 10:39:50 is due 10:59:50, before the boundary,
+      // but is enqueued only at 11:00:30.
+      await insert_events([
+        offline_began({ began_at: seconds_at(39 + 50 / 60) })
+      ])
+      await run_cycle({ now: at(60.5), senders })
+      await run_cycle({ now: at(119), senders })
+      expect(calls.email_batches).to.have.length(1)
+      await run_cycle({ now: at(120.25), senders })
+      expect(phases_sent(calls)).to.deep.equal([['occurred'], ['began']])
+    })
+
+    it('freezes no batch for a digest whose due rows fall after its boundary', async () => {
+      await insert_test_subscription({
+        destinations: [
+          { delivery_channel: 'email', email_cadence: 'hourly_digest' }
+        ]
+      })
+      const { calls, senders } = create_senders()
+      // Due on arrival at 11:10, after the 11:00 boundary.
+      await insert_events([fork(70)])
+      const result = await run_cycle({ now: at(70), senders })
+      expect(result.frozen_batch_count).to.equal(0)
+      expect(await knex('network_event_email_batches')).to.have.length(0)
+      await run_cycle({ now: at(120.25), senders })
+      expect(calls.email_batches).to.have.length(1)
+    })
+
     it('batches daily_digest at 14:00 UTC', async () => {
       await insert_test_subscription({
         destinations: [
@@ -370,7 +411,7 @@ describe('network event delivery processing', () => {
       // A slow Resend spends the whole budget on the first send.
       const { calls, senders } = create_senders()
       const slow = (send) => async (input) => {
-        await new Promise((resolve) => setTimeout(resolve, 60))
+        await new Promise((resolve) => setTimeout(resolve, 400))
         return send(input)
       }
       await process_network_event_deliveries({
@@ -381,18 +422,111 @@ describe('network event delivery processing', () => {
           send_email_batch: slow(senders.send_email_batch),
           send_account_email: slow(senders.send_account_email)
         },
-        send_pass_budget_ms: 30
+        send_pass_budget_ms: 200
       })
       expect(calls.account_emails).to.have.length(1)
       expect(calls.email_batches).to.have.length(0)
 
-      await process_network_event_deliveries({ db: knex, now: at(0), senders })
+      // The address hash is on the batch before the send starts.
+      const hashes_at_send = []
+      await process_network_event_deliveries({
+        db: knex,
+        now: at(0),
+        senders: {
+          ...senders,
+          send_email_batch: async (input) => {
+            const stored = await knex('network_event_email_batches')
+              .where({
+                network_event_email_batch_id:
+                  input.network_event_email_batch.network_event_email_batch_id
+              })
+              .first()
+            hashes_at_send.push(stored.email_address_hash)
+            return senders.send_email_batch(input)
+          }
+        }
+      })
+      const subscriber_hash = hash_email_address('subscriber@example.com')
+      expect(hashes_at_send).to.deep.equal([subscriber_hash, subscriber_hash])
       const sent = await knex('network_event_email_batches').pluck(
         'email_address_hash'
       )
-      expect(sent).to.deep.equal([
-        hash_email_address('subscriber@example.com'),
-        hash_email_address('subscriber@example.com')
+      expect(sent).to.deep.equal([subscriber_hash, subscriber_hash])
+    })
+
+    it('skips a batch whose subscription is deleted between claim and send', async () => {
+      await two_email_subscriptions_with_a_due_batch()
+      // Deletes the claimed batch's subscription right after each claim.
+      const db = new Proxy(knex, {
+        get(target, property) {
+          if (property !== 'raw') return Reflect.get(target, property)
+          return (sql, ...rest) => {
+            const query = target.raw(sql, ...rest)
+            if (!/UPDATE network_event_email_batches AS claimed/.test(sql)) {
+              return query
+            }
+            return query.then(async (result) => {
+              for (const row of result.rows) {
+                const destination = await target(
+                  'network_event_subscription_destinations'
+                )
+                  .where({
+                    network_event_subscription_destination_id:
+                      row.network_event_subscription_destination_id
+                  })
+                  .first()
+                await target('network_event_subscriptions')
+                  .where({
+                    network_event_subscription_id:
+                      destination.network_event_subscription_id
+                  })
+                  .del()
+              }
+              return result
+            })
+          }
+        }
+      })
+      const { calls, senders } = create_senders()
+      const result = await process_network_event_deliveries({
+        db,
+        now: at(0),
+        senders
+      })
+      expect(calls.email_batches).to.have.length(0)
+      expect(result.attempted_batch_count).to.equal(0)
+      expect(await knex('network_event_subscriptions')).to.have.length(0)
+    })
+
+    it('stores a thrown error by class and code, keeping only a send failure message', async () => {
+      await two_email_subscriptions_with_a_due_batch()
+      let call_count = 0
+      const { senders } = create_senders()
+      await process_network_event_deliveries({
+        db: knex,
+        now: at(0),
+        senders: {
+          ...senders,
+          send_email_batch: async () => {
+            call_count += 1
+            if (call_count === 1) {
+              throw Object.assign(
+                new Error(
+                  "select * where contact_email_address = 'subscriber@example.com'"
+                ),
+                { code: '57P01' }
+              )
+            }
+            throw new SendFailure('the mail provider refused the message')
+          }
+        }
+      })
+      const errors = await knex('network_event_email_batches')
+        .orderBy('network_event_email_batch_id')
+        .pluck('last_attempt_error')
+      expect([...errors].sort()).to.deep.equal([
+        'internal error: Error 57P01',
+        'the mail provider refused the message'
       ])
     })
 
@@ -486,6 +620,47 @@ describe('network event delivery processing', () => {
     expect(
       notices.map((notice) => [notice.account_email_kind, notice.email_status])
     ).to.deep.equal([['webhook_disabled_notice', 'pending']])
+  })
+
+  it('never disables a webhook for failures that ran on into a pause', async () => {
+    const { subscription, destinations } = await insert_test_subscription({
+      subscription_status: 'paused',
+      destinations: [{ delivery_channel: 'webhook' }]
+    })
+    await knex('network_event_subscription_destinations')
+      .where({
+        network_event_subscription_destination_id:
+          destinations[0].network_event_subscription_destination_id
+      })
+      .update({ consecutive_failure_began_at: at(0) })
+    const { senders } = create_senders()
+
+    await process_network_event_deliveries({
+      db: knex,
+      now: new Date(START_MS + 3 * DAY_MS + MINUTE_MS),
+      senders
+    })
+    let destination = await knex(
+      'network_event_subscription_destinations'
+    ).first()
+    expect(destination.destination_status).to.equal('active')
+    expect(destination.consecutive_failure_began_at).to.equal(null)
+
+    // Resumed after the pause, it is tried again before any disable.
+    await knex('network_event_subscriptions')
+      .where({
+        network_event_subscription_id:
+          subscription.network_event_subscription_id
+      })
+      .update({ subscription_status: 'active' })
+    await process_network_event_deliveries({
+      db: knex,
+      now: new Date(START_MS + 3 * DAY_MS + 2 * MINUTE_MS),
+      senders
+    })
+    destination = await knex('network_event_subscription_destinations').first()
+    expect(destination.destination_status).to.equal('active')
+    expect(await knex('network_event_account_emails')).to.have.length(0)
   })
 
   it('deletes an unconfirmed subscription at 24 hours', async () => {

@@ -4,6 +4,7 @@ import db from '#db'
 import report_job from '#libs-server/report-job.mjs'
 import enqueue_network_event_deliveries from '#libs-server/network-event-subscriptions/enqueue-network-event-deliveries.mjs'
 import process_network_event_deliveries, {
+  describe_internal_error,
   prune_network_event_subscription_rows
 } from '#libs-server/network-event-subscriptions/process-network-event-deliveries.mjs'
 import summarize_network_event_delivery_health from '#libs-server/network-event-subscriptions/summarize-network-event-delivery-health.mjs'
@@ -15,7 +16,8 @@ import { reencrypt_keyring_columns } from '#libs-server/network-event-subscripti
 // public events for matching destinations, then sends whatever is due. One
 // pm2 fork-mode process; a deploy-restart overlap is covered by the cursor
 // lock and the claim leases. Logs name ids and channels only, never an
-// address, URL or token.
+// address, URL or token, so a failure is logged and reported by its class and
+// code alone: a database error's message carries the query's bindings.
 
 const log = debug('network-event-delivery')
 debug.enable(process.env.DEBUG || 'network-event-delivery*')
@@ -107,11 +109,12 @@ const main = async () => {
         })
       }
     } catch (error) {
-      log(`heartbeat failed: ${error.message}`)
+      const description = describe_internal_error(error)
+      log(`heartbeat failed: ${description}`)
       await report_job({
         job_id: JOB_ID,
         outcome: 'failure',
-        reason: `health check failed: ${error.message}`
+        reason: `health check failed: ${description}`
       })
     }
   }
@@ -129,8 +132,8 @@ const main = async () => {
           last_cycle_completed_at = new Date().toISOString()
         })
         .catch((error) => {
-          last_cycle_error = error.message
-          log(`cycle failed: ${error.stack}`)
+          last_cycle_error = describe_internal_error(error)
+          log(`cycle failed: ${last_cycle_error}`)
         })
       await in_flight
       in_flight = null
@@ -141,7 +144,9 @@ const main = async () => {
   const every = (minutes, task) =>
     setInterval(
       () => {
-        task().catch((error) => log(`task failed: ${error.stack}`))
+        task().catch((error) =>
+          log(`task failed: ${describe_internal_error(error)}`)
+        )
       },
       minutes * 60 * 1000
     )
@@ -175,6 +180,6 @@ const main = async () => {
 }
 
 main().catch((error) => {
-  console.error(error)
+  console.error(`failed to start: ${describe_internal_error(error)}`)
   process.exit(1)
 })

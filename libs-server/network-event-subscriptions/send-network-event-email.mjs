@@ -14,7 +14,10 @@ import {
   DESTINATION_STATUSES
 } from '#common/network-event-subscriptions.mjs'
 
-import { SEND_OUTCOMES } from './process-network-event-deliveries.mjs'
+import {
+  SEND_OUTCOMES,
+  SendFailure
+} from './process-network-event-deliveries.mjs'
 import load_alias_by_account from '#libs-server/network-events/load-alias-by-account.mjs'
 
 // Sends one email through Resend's REST API with fetch; no SDK. The
@@ -36,7 +39,7 @@ export const NETWORK_EVENT_EMAIL_TAGS = {
 export const RESEND_EMAILS_URL = 'https://api.resend.com/emails'
 const RESEND_TIMEOUT_MS = 15 * 1000
 
-export class ResendRefusal extends Error {
+export class ResendRefusal extends SendFailure {
   constructor({ status, name, message }) {
     super(
       `the mail provider refused the message: ${status} ${name}: ${message}`

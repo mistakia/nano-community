@@ -31,9 +31,13 @@ const REFUSED_IPV4_RANGES = [
 
 // 64:ff9b:1::/48 is local-use NAT64 (RFC 8215), whose IPv4 sits at a
 // prefix-dependent offset, so the whole range is refused rather than parsed.
+// ::ffff:0:0:0/96 is IPv4-translated (RFC 2765) and only ever names a host
+// behind a local translator, so it is refused whole too.
 const REFUSED_IPV6_RANGES = [
   ['::', 128],
   ['::1', 128],
+  ['::ffff:0:0:0', 96],
+  ['100::', 64],
   ['fc00::', 7],
   ['fe80::', 10],
   ['fec0::', 10],
@@ -152,13 +156,11 @@ const resolve_public_webhook_address = async ({
     ? [{ address: hostname, family: net.isIP(hostname) }]
     : await lookup(hostname, { all: true, verbatim: true })
   if (!addresses.length) {
-    throw new WebhookAddressRefused(`${hostname} has no addresses`)
+    throw new WebhookAddressRefused('the host has no addresses')
   }
   const refused = addresses.filter(({ address }) => !is_public_address(address))
   if (refused.length) {
-    throw new WebhookAddressRefused(
-      `${hostname} resolves to a non-public address`
-    )
+    throw new WebhookAddressRefused('the host resolves to a non-public address')
   }
   return { url, hostname, port: WEBHOOK_PORT, addresses }
 }

@@ -1,7 +1,9 @@
 import https from 'https'
 import net from 'net'
 
-import resolve_public_webhook_address from './resolve-public-webhook-address.mjs'
+import resolve_public_webhook_address, {
+  WebhookAddressRefused
+} from './resolve-public-webhook-address.mjs'
 import { sign_standard_webhook } from './sign-standard-webhook.mjs'
 import { decrypt_with_keyring } from './network-event-subscription-secrets.mjs'
 import { SEND_OUTCOMES } from './process-network-event-deliveries.mjs'
@@ -9,6 +11,17 @@ import { SEND_OUTCOMES } from './process-network-event-deliveries.mjs'
 export const WEBHOOK_TIMEOUT_MS = 10 * 1000
 export const WEBHOOK_RESPONSE_BODY_LIMIT_BYTES = 4 * 1024
 const USER_AGENT = 'nano.community-network-events/1'
+
+class WebhookTimeout extends Error {}
+
+// A failure as stored and logged: a message this module or the vetting
+// resolver wrote, else only the error's code or class. A system error's
+// message can name the host (getaddrinfo ENOTFOUND, a certificate altname
+// mismatch), so it is never kept.
+export const describe_webhook_error = (error) =>
+  error instanceof WebhookAddressRefused || error instanceof WebhookTimeout
+    ? error.message
+    : `send failed: ${error?.code ?? error?.name ?? 'unknown error'}`
 
 // A sample event for Send test: the shape of a real representative_offline
 // began row, with obviously sample values.
@@ -48,7 +61,10 @@ export const post_webhook = async ({
     resolve_address({ webhook_url }),
     new Promise((resolve, reject) => {
       resolve_timer = setTimeout(
-        () => reject(new Error(`timed out after ${timeout_ms} ms resolving`)),
+        () =>
+          reject(
+            new WebhookTimeout(`timed out after ${timeout_ms} ms resolving`)
+          ),
         timeout_ms
       )
     })
@@ -86,7 +102,7 @@ export const post_webhook = async ({
       }
     })
     const timer = setTimeout(() => {
-      request.destroy(new Error(`timed out after ${timeout_ms} ms`))
+      request.destroy(new WebhookTimeout(`timed out after ${timeout_ms} ms`))
     }, remaining_ms)
 
     request.on('response', (response) => {
@@ -109,7 +125,7 @@ export const post_webhook = async ({
       settle({
         response_status_code: null,
         is_success: false,
-        error: error.message
+        error: describe_webhook_error(error)
       })
     )
     request.end(body)
@@ -190,7 +206,10 @@ export const send_network_event_webhook = async ({
         : (result.error ?? `responded ${result.response_status_code}`)
     }
   } catch (error) {
-    return { outcome: SEND_OUTCOMES.failed, error: error.message }
+    return {
+      outcome: SEND_OUTCOMES.failed,
+      error: describe_webhook_error(error)
+    }
   }
 }
 
@@ -220,7 +239,7 @@ export const send_network_event_webhook_test = async ({
     return {
       response_status_code: null,
       duration_ms: null,
-      error: error.message
+      error: describe_webhook_error(error)
     }
   }
 }

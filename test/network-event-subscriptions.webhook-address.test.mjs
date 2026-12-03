@@ -60,7 +60,11 @@ describe('webhook public address resolution', () => {
       'fec0::1',
       'ff02::1',
       '2001:db8::1',
-      '64:ff9b:1::a00:1'
+      '64:ff9b:1::a00:1',
+      '100::1',
+      '100::ffff:ffff:ffff:ffff',
+      '::ffff:0:a00:1',
+      '::ffff:0:808:808'
     ]) {
       expect(is_public_address(address), address).to.equal(false)
     }
@@ -85,6 +89,7 @@ describe('webhook public address resolution', () => {
       '8.8.8.8',
       '1.1.1.1',
       '2606:4700:4700::1111',
+      '100:0:0:1::1',
       '::ffff:8.8.8.8',
       '64:ff9b::808:808',
       '2002:0808:0808::'
@@ -101,6 +106,8 @@ describe('webhook public address resolution', () => {
       })
     )
     expect(error).to.be.instanceOf(WebhookAddressRefused)
+    // The message is stored and logged, so it never names the host.
+    expect(error.message).to.not.include('example.com')
   })
 
   it('refuses nano.community hosts, other ports, http and credentials', async () => {

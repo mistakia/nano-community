@@ -178,6 +178,18 @@ describe('webhook sending', () => {
     expect(slow.error).to.match(/timed out/)
   })
 
+  it('records a system error by its code, never its message naming the host', async () => {
+    const unresolved = await send({
+      resolve_address: async () => {
+        throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${HOSTNAME}`), {
+          code: 'ENOTFOUND'
+        })
+      }
+    })
+    expect(unresolved.outcome).to.equal('failed')
+    expect(unresolved.error).to.equal('send failed: ENOTFOUND')
+  })
+
   it('treats a 301 as a failure and does not follow it', async () => {
     redirect_target_hits = 0
     respond = (req, res) =>

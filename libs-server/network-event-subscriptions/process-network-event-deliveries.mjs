@@ -48,6 +48,27 @@ export const SEND_OUTCOMES = {
   not_configured: 'not_configured'
 }
 
+// A send failure whose message the code wrote itself (a provider refusal it
+// formatted), so it is safe to store. Any other error a sender throws is
+// recorded by describe_internal_error.
+export class SendFailure extends Error {}
+
+// A fixed label plus the error's class and code (or its cause's, as fetch
+// reports a network failure). knex inlines query bindings into a database
+// error's message, and a system error's message can name a host, so neither
+// the message nor the stack is ever stored or logged.
+export const describe_internal_error = (error) => {
+  const code = error?.code ?? error?.cause?.code
+  return [
+    'internal error:',
+    error?.name ?? typeof error,
+    ...(code ? [code] : [])
+  ].join(' ')
+}
+
+const describe_send_error = (error) =>
+  error instanceof SendFailure ? error.message : describe_internal_error(error)
+
 const minutes_after = (now, minutes) =>
   new Date(now.getTime() + minutes * MINUTE_MS)
 
@@ -77,9 +98,10 @@ export const get_digest_boundary = ({ email_cadence, now }) => {
 }
 
 // Housekeeping run before each processing pass: resume timed pauses, drop
-// expired confirmations, clear expired previous signing secrets, disable
-// webhooks failing for too long (queuing the notice), and cancel the pending
-// work of anything no longer active.
+// expired confirmations, clear expired previous signing secrets, stop the
+// failure clock of anything paused, disable webhooks failing for too long
+// (queuing the notice), and cancel the pending work of anything no longer
+// active.
 export const run_network_event_subscription_housekeeping = async ({
   db,
   now
@@ -118,12 +140,47 @@ export const run_network_event_subscription_housekeeping = async ({
       previous_webhook_signing_secret_expires_at: null
     })
 
+  const inactive_destination_ids = db(
+    'network_event_subscription_destinations as destination'
+  )
+    .join(
+      'network_event_subscriptions as subscription',
+      'subscription.network_event_subscription_id',
+      'destination.network_event_subscription_id'
+    )
+    .where((builder) =>
+      builder
+        .whereNot('destination.destination_status', DESTINATION_STATUSES.active)
+        .orWhereNot(
+          'subscription.subscription_status',
+          SUBSCRIPTION_STATUSES.active
+        )
+    )
+    .select('destination.network_event_subscription_destination_id')
+  const active_subscription_ids = db('network_event_subscriptions')
+    .where({ subscription_status: SUBSCRIPTION_STATUSES.active })
+    .select('network_event_subscription_id')
+
+  // A pause cancels the pending work, so the failure streak ends with it: a
+  // webhook resumed after days paused starts a fresh clock on its next
+  // failure instead of being disabled before it is tried again.
+  // A disabled webhook keeps its clock, which the manage page shows.
+  await db('network_event_subscription_destinations')
+    .whereNotNull('consecutive_failure_began_at')
+    .where((builder) =>
+      builder
+        .where({ destination_status: DESTINATION_STATUSES.paused })
+        .orWhereNotIn('network_event_subscription_id', active_subscription_ids)
+    )
+    .update({ consecutive_failure_began_at: null })
+
   const disabled_webhook_count = await db.transaction(async (trx) => {
     const disabled = await trx('network_event_subscription_destinations')
       .where({
         delivery_channel: DELIVERY_CHANNELS.webhook,
         destination_status: DESTINATION_STATUSES.active
       })
+      .whereIn('network_event_subscription_id', active_subscription_ids)
       .where(
         'consecutive_failure_began_at',
         '<=',
@@ -159,24 +216,6 @@ export const run_network_event_subscription_housekeeping = async ({
     }
     return disabled.length
   })
-
-  const inactive_destination_ids = db(
-    'network_event_subscription_destinations as destination'
-  )
-    .join(
-      'network_event_subscriptions as subscription',
-      'subscription.network_event_subscription_id',
-      'destination.network_event_subscription_id'
-    )
-    .where((builder) =>
-      builder
-        .whereNot('destination.destination_status', DESTINATION_STATUSES.active)
-        .orWhereNot(
-          'subscription.subscription_status',
-          SUBSCRIPTION_STATUSES.active
-        )
-    )
-    .select('destination.network_event_subscription_destination_id')
 
   const cancelled_delivery_count = await db('network_event_deliveries')
     .where({ delivery_status: DELIVERY_STATUSES.pending })
@@ -263,9 +302,9 @@ export const apply_email_hold_down = async ({ db, now }) => {
 }
 
 // Freezes due email deliveries into a batch per destination by cadence:
-// each_event when no batch went out in the last 15 minutes, the digests at
-// their boundary. No new batch is frozen while one is still pending, so a
-// retry resends the same content.
+// each_event when no batch went out in the last 15 minutes, the digests once
+// per boundary. No new batch is frozen while one is still pending, so a retry
+// resends the same content.
 export const freeze_network_event_email_batches = async ({ db, now }) => {
   const destinations = await db(
     'network_event_subscription_destinations as destination'
@@ -317,7 +356,9 @@ export const freeze_network_event_email_batches = async ({ db, now }) => {
         .forUpdate()
         .first()
       // Re-checked under the lock: a worker that froze first leaves a
-      // pending batch, or a sent one inside the each_event interval.
+      // pending batch, or a sent one inside the each_event interval or since
+      // the digest boundary. The last keeps a row enqueued late, but due
+      // before the boundary, out of a second digest for the same period.
       const blocking_batch = await trx('network_event_email_batches')
         .where({ network_event_subscription_destination_id: destination_id })
         .where((builder) => {
@@ -328,10 +369,24 @@ export const freeze_network_event_email_batches = async ({ db, now }) => {
               '>',
               minutes_after(now, -EACH_EVENT_EMAIL_INTERVAL_MINUTES)
             )
+          } else {
+            builder.orWhere('sent_at', '>=', due_by)
           }
         })
         .first()
       if (blocking_batch) return false
+      const unbatched_due = trx('network_event_deliveries')
+        .where({
+          network_event_subscription_destination_id: destination_id,
+          delivery_status: DELIVERY_STATUSES.pending
+        })
+        .whereNull('network_event_email_batch_id')
+        .where('next_attempt_at', '<=', due_by)
+      // A digest destination with rows due by now but none by its boundary
+      // has nothing to freeze yet.
+      if (!(await unbatched_due.clone().first('network_event_delivery_id'))) {
+        return false
+      }
       const [batch] = await trx('network_event_email_batches')
         .insert({
           network_event_subscription_destination_id: destination_id,
@@ -339,24 +394,10 @@ export const freeze_network_event_email_batches = async ({ db, now }) => {
           created_at: now
         })
         .returning('*')
-      const member_count = await trx('network_event_deliveries')
-        .where({
-          network_event_subscription_destination_id: destination_id,
-          delivery_status: DELIVERY_STATUSES.pending
-        })
-        .whereNull('network_event_email_batch_id')
-        .where('next_attempt_at', '<=', due_by)
-        .update({
-          network_event_email_batch_id: batch.network_event_email_batch_id
-        })
-      if (!member_count) {
-        await trx('network_event_email_batches')
-          .where({
-            network_event_email_batch_id: batch.network_event_email_batch_id
-          })
-          .del()
-      }
-      return member_count > 0
+      await unbatched_due.update({
+        network_event_email_batch_id: batch.network_event_email_batch_id
+      })
+      return true
     })
     if (is_frozen) frozen_batch_count += 1
   }
@@ -412,9 +453,12 @@ const resolve_attempt = ({ outcome, row, now }) => {
   return { settled_status: 'abandoned' }
 }
 
-// Claims released as not_configured were never attempted.
+// Claims released as not_configured were never attempted, nor were rows
+// deleted since their claim (a null outcome).
 const count_attempts = (outcomes) =>
-  outcomes.filter((outcome) => outcome !== SEND_OUTCOMES.not_configured).length
+  outcomes.filter(
+    (outcome) => outcome && outcome !== SEND_OUTCOMES.not_configured
+  ).length
 
 const process_due_webhook_deliveries = async ({ db, now, send_webhook }) => {
   const claimed = await claim_due_rows({
@@ -477,6 +521,8 @@ const process_due_webhook_deliveries = async ({ db, now, send_webhook }) => {
       const destination = destination_by_id.get(
         delivery.network_event_subscription_destination_id
       )
+      // Deleted since the claim; its deliveries went with it.
+      if (!destination) return null
       const network_event = network_event_by_id.get(delivery.network_event_id)
       let result
       try {
@@ -491,7 +537,10 @@ const process_due_webhook_deliveries = async ({ db, now, send_webhook }) => {
               error: 'event is not public'
             }
       } catch (error) {
-        result = { outcome: SEND_OUTCOMES.failed, error: error.message }
+        result = {
+          outcome: SEND_OUTCOMES.failed,
+          error: describe_send_error(error)
+        }
       }
       await record_webhook_attempt({ db, now, delivery, result })
       return result.outcome
@@ -608,12 +657,17 @@ const process_due_email_batches = async ({
             batch.network_event_subscription_destination_id
         })
         .first()
-      const network_event_subscription = await db('network_event_subscriptions')
-        .where({
-          network_event_subscription_id:
-            destination.network_event_subscription_id
-        })
-        .first()
+      const network_event_subscription =
+        destination &&
+        (await db('network_event_subscriptions')
+          .where({
+            network_event_subscription_id:
+              destination.network_event_subscription_id
+          })
+          .first())
+      // Deleted since the claim: the batch went with it by cascade, so there
+      // is nothing to send or record.
+      if (!network_event_subscription) return null
       const network_events = await select_public_network_events(db)
         .join(
           'network_event_deliveries as delivery',
@@ -626,6 +680,20 @@ const process_due_email_batches = async ({
         )
         .orderBy('network_events.network_event_sequence')
 
+      // Where the batch goes is recorded before the first send, so a bounce
+      // reported before the send returns maps to this address. A retry after
+      // a contact change keeps the first: Resend's idempotency key means the
+      // first send is the one that went out.
+      await db('network_event_email_batches')
+        .where({
+          network_event_email_batch_id: batch.network_event_email_batch_id
+        })
+        .update({
+          email_address_hash: db.raw('coalesce(email_address_hash, ?)', [
+            hash_email_address(network_event_subscription.contact_email_address)
+          ])
+        })
+
       let result
       try {
         result = await send_email_batch({
@@ -635,16 +703,12 @@ const process_due_email_batches = async ({
           network_events
         })
       } catch (error) {
-        result = { outcome: SEND_OUTCOMES.failed, error: error.message }
+        result = {
+          outcome: SEND_OUTCOMES.failed,
+          error: describe_send_error(error)
+        }
       }
-      await record_email_batch_attempt({
-        db,
-        now,
-        batch,
-        destination,
-        email_address: network_event_subscription.contact_email_address,
-        result
-      })
+      await record_email_batch_attempt({ db, now, batch, destination, result })
       outcomes.push(result.outcome)
       return result.outcome
     }
@@ -657,7 +721,6 @@ const record_email_batch_attempt = async ({
   now,
   batch,
   destination,
-  email_address,
   result
 }) => {
   const is_claim_holder = {
@@ -676,7 +739,6 @@ const record_email_batch_attempt = async ({
           batch_status: 'sent',
           sent_at: now,
           resend_email_id: result.resend_email_id ?? null,
-          email_address_hash: hash_email_address(email_address),
           last_attempt_error: null
         })
       if (!updated) return
@@ -761,7 +823,10 @@ const process_due_account_emails = async ({
           network_event_subscription
         })
       } catch (error) {
-        result = { outcome: SEND_OUTCOMES.failed, error: error.message }
+        result = {
+          outcome: SEND_OUTCOMES.failed,
+          error: describe_send_error(error)
+        }
       }
 
       outcomes.push(result.outcome)
