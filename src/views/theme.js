@@ -78,7 +78,11 @@ const components = {
     styleOverrides: {
       root: {
         color: 'var(--control-ink)',
-        '--DataGrid-rowBorderColor': 'var(--rule-faint)'
+        '--DataGrid-rowBorderColor': 'var(--rule-faint)',
+        // Set here rather than through the theme's DataGrid mixins, which
+        // run colour math that a CSS variable cannot go through.
+        '--DataGrid-containerBackground': 'var(--ground)',
+        '--DataGrid-pinnedBackground': 'var(--ground)'
       }
     }
   },
@@ -91,17 +95,9 @@ const components = {
   }
 }
 
-// The DataGrid header and pinned columns sit on the page ground.
-const mixins = {
-  MuiDataGrid: {
-    containerBackground: 'var(--ground)',
-    pinnedBackground: 'var(--ground)'
-  }
-}
-
 const themes = {
-  light: createTheme({ palette: palettes.light, components, mixins }),
-  dark: createTheme({ palette: palettes.dark, components, mixins })
+  light: createTheme({ palette: palettes.light, components }),
+  dark: createTheme({ palette: palettes.dark, components })
 }
 
 export default themes
