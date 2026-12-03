@@ -158,6 +158,7 @@ api.post(
     '/api/network/subscriptions/manage-link-recovery',
     '/api/network/subscriptions/signed',
     '/api/network/subscriptions/:network_event_subscription_id/confirmation-resend',
+    '/api/network/subscriptions/:network_event_subscription_id/destinations',
     '/api/network/subscriptions/:network_event_subscription_id/destinations/:network_event_subscription_destination_id/test'
   ],
   subscriptionSendLimiter

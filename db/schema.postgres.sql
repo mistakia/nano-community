@@ -783,7 +783,7 @@ CREATE TABLE IF NOT EXISTS public.network_event_subscriptions (
   include_condition_ended_events boolean NOT NULL DEFAULT true,
   contact_email_address          text,
   pending_contact_email_address  text,
-  owner_account                  char(65),
+  owner_account                  text,
   management_token_hash          text NOT NULL,
   management_token_encrypted     text NOT NULL,
   unsubscribe_token_hash         text NOT NULL,
@@ -898,10 +898,11 @@ CREATE INDEX IF NOT EXISTS network_event_email_batches_resend_email_id_idx
   WHERE resend_email_id IS NOT NULL;
 
 -- Every email that is not an alert. The rows are the send queue and the
--- per-address rate record (email_address_hash is a keyed HMAC). The address is
--- read from the subscription at send time; a manage_link_recovery row, which
--- spans subscriptions, holds it in recovery_email_address_encrypted until the
--- row leaves pending.
+-- per-address and per-visitor rate record (both hashes are keyed HMACs), so
+-- they outlive a deleted subscription. The address is read from the
+-- subscription at send time; a manage_link_recovery row, which spans
+-- subscriptions, holds it in recovery_email_address_encrypted until the row
+-- leaves pending.
 CREATE TABLE IF NOT EXISTS public.network_event_account_emails (
   network_event_account_email_id   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   account_email_kind               text NOT NULL
@@ -910,8 +911,10 @@ CREATE TABLE IF NOT EXISTS public.network_event_account_emails (
       'manage_link_recovery', 'webhook_created', 'webhook_disabled_notice'
     )),
   email_address_hash               text NOT NULL,
+  -- Null for mail the worker sends on its own.
+  requested_by_visitor_hash        text,
   network_event_subscription_id    uuid
-    REFERENCES public.network_event_subscriptions ON DELETE CASCADE,
+    REFERENCES public.network_event_subscriptions ON DELETE SET NULL,
   recovery_email_address_encrypted text,
   email_status                     text NOT NULL DEFAULT 'pending'
     CHECK (email_status IN ('pending', 'sent', 'abandoned')),
@@ -921,8 +924,9 @@ CREATE TABLE IF NOT EXISTS public.network_event_account_emails (
   resend_email_id                  text,
   created_at                       timestamptz NOT NULL DEFAULT now(),
   sent_at                          timestamptz,
-  CHECK ((account_email_kind = 'manage_link_recovery')
-    = (network_event_subscription_id IS NULL)),
+  CONSTRAINT network_event_account_emails_recovery_spans_subscriptions_check
+    CHECK (account_email_kind <> 'manage_link_recovery'
+      OR network_event_subscription_id IS NULL),
   CHECK (recovery_email_address_encrypted IS NULL
     OR (account_email_kind = 'manage_link_recovery' AND email_status = 'pending')),
   CHECK (account_email_kind <> 'manage_link_recovery' OR email_status <> 'pending'
@@ -934,6 +938,11 @@ CREATE INDEX IF NOT EXISTS network_event_account_emails_pending_next_attempt_at_
   WHERE email_status = 'pending';
 CREATE INDEX IF NOT EXISTS network_event_account_emails_address_hash_created_at_idx
   ON public.network_event_account_emails (email_address_hash, created_at);
+ALTER TABLE public.network_event_account_emails
+  ADD COLUMN IF NOT EXISTS requested_by_visitor_hash text;
+CREATE INDEX IF NOT EXISTS network_event_account_emails_visitor_hash_created_at_idx
+  ON public.network_event_account_emails (requested_by_visitor_hash, created_at)
+  WHERE requested_by_visitor_hash IS NOT NULL;
 CREATE INDEX IF NOT EXISTS network_event_account_emails_subscription_idx
   ON public.network_event_account_emails (network_event_subscription_id);
 CREATE INDEX IF NOT EXISTS network_event_account_emails_resend_email_id_idx

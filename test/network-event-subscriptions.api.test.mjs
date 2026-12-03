@@ -9,7 +9,8 @@ import knex from '#db'
 import { network_event_subscription_services } from '#api/routes/network/network-event-subscriptions.mjs'
 import {
   decrypt_with_keyring,
-  hash_email_address
+  hash_email_address,
+  hash_visitor_address
 } from '#libs-server/network-event-subscriptions/network-event-subscription-secrets.mjs'
 import { mochaGlobalSetup } from './global.mjs'
 import {
@@ -273,6 +274,43 @@ describe('API /network/subscriptions', () => {
           email_address_hash: hash_email_address(CONTACT)
         })
       ).to.have.length(3)
+    })
+
+    it('keeps the daily email cap after the subscriptions are deleted', async () => {
+      for (let index = 0; index < 3; index += 1) {
+        const { body } = await create()
+        expect(body.management_token).to.be.a('string')
+        const id = body.network_event_subscription.network_event_subscription_id
+        const deleted = await as_owner(
+          chai.request(server).delete(`${BASE}/${id}`),
+          body.management_token
+        )
+        expect(deleted).to.have.status(204)
+      }
+      const fourth = await create()
+      expect(fourth).to.have.status(429)
+    })
+
+    it('holds 20 account emails a day per requesting visitor, across addresses', async () => {
+      const visitor = '203.0.113.90'
+      await knex('network_event_account_emails').insert(
+        Array.from({ length: 20 }, (_, index) => ({
+          account_email_kind: 'manage_link_recovery',
+          email_address_hash: hash_email_address(`other-${index}@example.com`),
+          requested_by_visitor_hash: hash_visitor_address(visitor),
+          email_status: 'sent',
+          sent_at: new Date()
+        }))
+      )
+      const refused = await create(
+        { contact_email_address: 'fresh@example.com' },
+        visitor
+      )
+      expect(refused).to.have.status(429)
+      const other_visitor = await create({
+        contact_email_address: 'fresh@example.com'
+      })
+      expect(other_visitor).to.have.status(201)
     })
 
     it('applies a contact email change only after its confirmation', async () => {

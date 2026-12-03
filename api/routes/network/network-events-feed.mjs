@@ -135,7 +135,8 @@ const handle_feed = (format) => async (req, res) => {
     }
     if (
       representative_account !== undefined &&
-      !ACCOUNT_RE.test(representative_account)
+      (typeof representative_account !== 'string' ||
+        !ACCOUNT_RE.test(representative_account))
     ) {
       return res.status(400).send({ error: 'invalid representative_account' })
     }
@@ -208,7 +209,7 @@ const handle_feed = (format) => async (req, res) => {
       .send(body)
   } catch (error) {
     logger(error)
-    res.status(500).send({ error: error.toString() })
+    res.status(500).send({ error: 'internal error' })
   }
 }
 

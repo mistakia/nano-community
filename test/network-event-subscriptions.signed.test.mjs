@@ -30,10 +30,12 @@ const webhook_only = {
   ]
 }
 
-const post_signed = ({ key, action, parameters, token }) => {
+const post_signed = ({ key, action, parameters, token, issued_at }) => {
   const request = chai.request(server).post(SIGNED)
   if (token) request.set('Network-Event-Subscription-Token', token)
-  return request.send(sign_community_request({ key, action, parameters }))
+  return request.send(
+    sign_community_request({ key, action, parameters, issued_at })
+  )
 }
 
 const signed_create = (key, parameters = webhook_only) =>
@@ -129,6 +131,29 @@ describe('API /network/subscriptions/signed', () => {
     })
     expect(updated).to.have.status(200)
     expect(updated.body.include_condition_ended_events).to.equal(false)
+  })
+
+  it('stops honouring a revoked link however the message is dated', async () => {
+    await knex('account_keys')
+      .where({ public_key: linked_key.public_key })
+      .update({ revoked_at: new Date(Date.now() - 1000) })
+    try {
+      // Dated before the revocation, inside the signing window.
+      const res = await post_signed({
+        key: linked_key,
+        action: 'create_network_event_subscription',
+        parameters: webhook_only,
+        issued_at: Math.floor(Date.now() / 1000) - 300
+      })
+      expect(res).to.have.status(201)
+      expect(res.body.network_event_subscription.owner_account).to.equal(
+        linked_key.account
+      )
+    } finally {
+      await knex('account_keys')
+        .where({ public_key: linked_key.public_key })
+        .update({ revoked_at: null })
+    }
   })
 
   it('refuses a replayed message', async () => {

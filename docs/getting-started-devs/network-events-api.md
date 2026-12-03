@@ -283,7 +283,7 @@ if (type === 'network_event') handle(network_event)
 ### Test and Rotate
 
 - **Send test** posts a `network_event_test` delivery and returns the response status and duration. It is limited to one per destination every 10 seconds, and returns 409 until the subscription's contact email is confirmed.
-- **Rotate secret** mints a new secret. For the next 24 hours each request carries two signatures, the new secret first and the old second, so a consumer holding either one verifies. Switch your consumer to the new secret within that time.
+- **Rotate secret** mints a new secret. For the next 24 hours each request carries two signatures, the new secret first and the old second, so a consumer holding either one verifies. Switch your consumer to the new secret within that time. A second rotation inside those 24 hours returns 409.
 
 ### Retries and Disabling
 
@@ -302,9 +302,9 @@ An email destination sends to the subscription's contact email address, at one o
 
 Email holds a `began` row for a 15-minute hold-down plus a few minutes for detector lag. A condition that ends within 15 minutes of beginning sends nothing, and neither does its `ended` row. Occurrences send on arrival. Webhooks have no hold-down.
 
-Every email carries a link to manage the subscription, a link to pause it for 24 hours, and an unsubscribe link. The unsubscribe link and the `List-Unsubscribe` header remove the email destination. A permanent bounce or a spam complaint disables it. Changing the contact email address to one that confirms re-enables it.
+Every email carries a link to manage the subscription, a link to pause it for 24 hours, and an unsubscribe link. The unsubscribe link and the `List-Unsubscribe` header remove the email destination, and delete the subscription when email was its only destination. A permanent bounce or a spam complaint disables it. Changing the contact email address to one that confirms re-enables it.
 
-An address receives at most 3 account emails (confirmations, re-sends and manage-link recovery) in 24 hours, and at most 5 subscriptions.
+An address receives at most 3 account emails (confirmations, re-sends and manage-link recovery) in 24 hours, and has at most 5 subscriptions, counting changes waiting for confirmation. One visitor can ask for at most 20 account emails in 24 hours. Deleting a subscription does not reset either count.
 
 ## Feeds
 
@@ -327,8 +327,8 @@ Creation needs a contact email address and a Cloudflare Turnstile token, so it i
 | `POST /manage-link-recovery`                               | Turnstile            | Emails new manage links for an `email_address`. The answer never says whether any exist.                                                                                                                                |
 | `POST /<id>/confirmation-resend`                           | Token and Turnstile  | Sends the pending confirmation again, at most once a minute.                                                                                                                                                            |
 | `POST /email-confirmation`                                 | `confirmation_token` | Confirms a subscription or a changed contact email address.                                                                                                                                                             |
-| `POST /email-unsubscribe`                                  | Unsubscribe token    | Removes the email destination. The token is in the `token` query parameter or the `unsubscribe_token` body field.                                                                                                       |
-| `GET /estimate`                                            | None                 | Returns `alert_count` and `alerts_per_week` over the last 30 days for the filters.                                                                                                                                      |
+| `POST /email-unsubscribe`                                  | Unsubscribe token    | Removes the email destination, and the subscription when that was its last. The token is in the `token` query parameter or the `unsubscribe_token` body field.                                                          |
+| `GET /estimate`                                            | None                 | Returns `alert_count` and `alerts_per_week` over the last 30 days for the filters, each given once as a comma-separated query value.                                                                                    |
 | `GET /<id>`                                                | Token                | Returns the subscription, its destinations and recent deliveries.                                                                                                                                                       |
 | `PATCH /<id>`                                              | Token                | Changes filters, the contact email address (with a `turnstile_token`), or `subscription_status` (`active`, or `paused` with an optional `pause_hours` from 1 to 24 for a timed pause; the server sets `pause_ends_at`). |
 | `DELETE /<id>`                                             | Token                | Deletes the subscription.                                                                                                                                                                                               |
@@ -367,7 +367,7 @@ A manage page link has the form `https://nano.community/network-events/subscript
 - `list_network_event_subscriptions` takes no parameters and returns the account's subscriptions.
 - `claim_network_event_subscription` takes a `network_event_subscription_id` and makes the signing account its owner. The management token goes in the header, never in the signed message.
 
-A signed create returns the `management_token` and each webhook's `webhook_signing_secret`, once. An account may own 20 subscriptions. Each signed message works once, so a replay returns 409.
+A signed create returns the `management_token` and each webhook's `webhook_signing_secret`, once. An account may own 20 subscriptions. A signed message that succeeds works once, so a replay returns 409. A refused message is not recorded and may be sent again inside its signing window.
 
 The [CLI](/cli) signs these for you with `nano-community subscriptions create`.
 
@@ -388,6 +388,7 @@ Changes are listed in the Changelog below.
 
 ## Changelog
 
+- 2026-12-03: Account email limits survive a deleted subscription, and one visitor can ask for at most 20 account emails a day. A linked key's revocation takes effect at once for signed subscription requests.
 - 2026-12-03: A timed pause is requested with `pause_hours` (1 to 24), and the server sets `pause_ends_at` from its own clock. A request that sends `pause_ends_at` is refused.
 - 2026-12-02: Added network event subscriptions with email and signed webhook delivery, the Atom and JSON feeds, the subscription API and signed creation for bots.
 - 2026-12-02: Published the evidence fields of every type, this compatibility promise and this changelog.
