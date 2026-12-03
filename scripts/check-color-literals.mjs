@@ -21,6 +21,8 @@ import { fileURLToPath } from 'url'
 import stylus from 'stylus'
 import nib from 'nib'
 
+import { isMain } from '#common'
+
 const repo_root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..'
@@ -63,38 +65,48 @@ const find_literals = (source) => {
   return found
 }
 
-const failures = []
-for (const file of list_stylesheets(path.join(repo_root, 'src'))) {
-  const relative = path.relative(repo_root, file)
-  const source = fs.readFileSync(file, 'utf8')
+const main = () => {
+  const failures = []
+  for (const file of list_stylesheets(path.join(repo_root, 'src'))) {
+    const relative = path.relative(repo_root, file)
+    const source = fs.readFileSync(file, 'utf8')
 
-  if (file !== PALETTE_FILE) {
-    for (const hit of find_literals(source)) {
-      failures.push(`${relative}:${hit}  (colour literal outside the palette)`)
+    if (file !== PALETTE_FILE) {
+      for (const hit of find_literals(source)) {
+        failures.push(
+          `${relative}:${hit}  (colour literal outside the palette)`
+        )
+      }
+    }
+
+    let css
+    try {
+      css = stylus(source)
+        .set('filename', file)
+        .set('compress', true)
+        .use(nib())
+        .import('nib')
+        .import(PALETTE_FILE)
+        .render()
+    } catch (error) {
+      failures.push(`${relative}: ${error.message.split('\n')[0]}`)
+      continue
+    }
+    for (const leak of css.match(LEAK) || []) {
+      failures.push(
+        `${relative}: undeclared variable in "${leak.slice(0, 80)}"`
+      )
     }
   }
 
-  let css
-  try {
-    css = stylus(source)
-      .set('filename', file)
-      .set('compress', true)
-      .use(nib())
-      .import('nib')
-      .import(PALETTE_FILE)
-      .render()
-  } catch (error) {
-    failures.push(`${relative}: ${error.message.split('\n')[0]}`)
-    continue
+  if (failures.length) {
+    console.error(failures.join('\n'))
+    console.error(`\n${failures.length} colour check failure(s)`)
+    process.exit(1)
   }
-  for (const leak of css.match(LEAK) || []) {
-    failures.push(`${relative}: undeclared variable in "${leak.slice(0, 80)}"`)
-  }
+  console.log('colour check: every stylesheet colour comes from the palette')
 }
 
-if (failures.length) {
-  console.error(failures.join('\n'))
-  console.error(`\n${failures.length} colour check failure(s)`)
-  process.exit(1)
+if (isMain(import.meta.url)) {
+  main()
 }
-console.log('colour check: every stylesheet colour comes from the palette')
