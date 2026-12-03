@@ -637,7 +637,14 @@ const process_due_email_batches = async ({
       } catch (error) {
         result = { outcome: SEND_OUTCOMES.failed, error: error.message }
       }
-      await record_email_batch_attempt({ db, now, batch, destination, result })
+      await record_email_batch_attempt({
+        db,
+        now,
+        batch,
+        destination,
+        email_address: network_event_subscription.contact_email_address,
+        result
+      })
       outcomes.push(result.outcome)
       return result.outcome
     }
@@ -650,6 +657,7 @@ const record_email_batch_attempt = async ({
   now,
   batch,
   destination,
+  email_address,
   result
 }) => {
   const is_claim_holder = {
@@ -668,6 +676,7 @@ const record_email_batch_attempt = async ({
           batch_status: 'sent',
           sent_at: now,
           resend_email_id: result.resend_email_id ?? null,
+          email_address_hash: hash_email_address(email_address),
           last_attempt_error: null
         })
       if (!updated) return
@@ -875,17 +884,20 @@ const process_network_event_deliveries = async ({
     now,
     send_webhook: senders.send_webhook
   })
-  const email_batches = await process_due_email_batches({
-    db,
-    now,
-    deadline_ms,
-    send_email_batch: senders.send_email_batch
-  })
+  // Account emails go before alert batches: a person is usually waiting on
+  // one, and Turnstile and the per-address cap keep them few, so a slow
+  // Resend cannot hold a confirmation behind a backlog of alerts.
   const account_emails = await process_due_account_emails({
     db,
     now,
     deadline_ms,
     send_account_email: senders.send_account_email
+  })
+  const email_batches = await process_due_email_batches({
+    db,
+    now,
+    deadline_ms,
+    send_email_batch: senders.send_email_batch
   })
   return {
     ...housekeeping,

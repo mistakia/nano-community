@@ -598,14 +598,55 @@ describe('API /network/subscriptions', () => {
           .request(server)
           .patch(`${BASE}/${subscription.network_event_subscription_id}`),
         token
-      ).send({
-        subscription_status: 'paused',
-        pause_ends_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString()
-      })
+      ).send({ subscription_status: 'paused', pause_hours: 24 })
       expect(res).to.have.status(200)
       expect(res.body.subscription_status).to.equal('paused')
       const [delivery] = await knex('network_event_deliveries')
       expect(delivery.delivery_status).to.equal('cancelled_by_pause')
+    })
+
+    it('sets the pause end from the server clock, whatever the client clock', async () => {
+      const { subscription } = await insert_test_subscription({
+        destinations: [{ delivery_channel: 'webhook' }]
+      })
+      const token = decrypt_with_keyring(
+        subscription.management_token_encrypted
+      )
+      const patch = (body) =>
+        as_owner(
+          chai
+            .request(server)
+            .patch(`${BASE}/${subscription.network_event_subscription_id}`),
+          token
+        ).send(body)
+
+      const before = Date.now()
+      const res = await patch({
+        subscription_status: 'paused',
+        pause_hours: 24
+      })
+      const after = Date.now()
+      expect(res).to.have.status(200)
+      const ends_at = new Date(res.body.pause_ends_at).getTime()
+      expect(ends_at).to.be.within(
+        before + 24 * 3600 * 1000,
+        after + 24 * 3600 * 1000
+      )
+
+      // A browser-computed end, as an older page sent it, is refused rather
+      // than ignored into an indefinite pause.
+      const stale = await patch({
+        subscription_status: 'paused',
+        pause_ends_at: new Date(Date.now() + 26 * 3600 * 1000).toISOString()
+      })
+      expect(stale).to.have.status(400)
+
+      for (const pause_hours of [0, 25, 1.5, '24']) {
+        const bad = await patch({ subscription_status: 'paused', pause_hours })
+        expect(bad, `pause_hours ${pause_hours}`).to.have.status(400)
+      }
+      const without_status = await patch({ pause_hours: 24 })
+      expect(without_status).to.have.status(400)
     })
   })
 

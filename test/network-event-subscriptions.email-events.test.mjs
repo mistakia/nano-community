@@ -55,7 +55,8 @@ describe('API /network/subscriptions/email-events', () => {
       batch_status: 'sent',
       sent_at: new Date(),
       next_attempt_at: new Date(),
-      resend_email_id: 'email-known'
+      resend_email_id: 'email-known',
+      email_address_hash: hash_email_address('subscriber@example.com')
     })
   }
   const destination_status = async () =>
@@ -153,6 +154,24 @@ describe('API /network/subscriptions/email-events', () => {
       .first()
     expect(row.contact_email_address).to.equal('current@example.com')
     expect(row.pending_contact_email_address).to.equal(null)
+  })
+
+  it('rejects the address a batch went to, not a contact address changed since', async () => {
+    await knex('network_event_subscriptions').update({
+      contact_email_address: 'new@example.com'
+    })
+    const res = await post_event({
+      type: 'email.bounced',
+      data: { email_id: 'email-known', bounce: { type: 'Permanent' } }
+    })
+    expect(res.body.is_applied).to.equal(true)
+    const rejected = await knex('network_event_rejected_email_addresses').pluck(
+      'email_address_hash'
+    )
+    expect(rejected).to.deep.equal([
+      hash_email_address('subscriber@example.com')
+    ])
+    expect(await destination_status()).to.equal('active')
   })
 
   it('records a bounce of a webhook-only subscription notice', async () => {

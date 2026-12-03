@@ -869,6 +869,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS network_event_subscription_destinations_one_em
 
 -- One alert email. Membership is frozen at creation and the batch id is the
 -- Resend Idempotency-Key, so a retry resends exactly the same content.
+-- email_address_hash is the keyed HMAC of the address the batch went to, so a
+-- bounce after a contact change rejects that address, not the new one.
 CREATE TABLE IF NOT EXISTS public.network_event_email_batches (
   network_event_email_batch_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   network_event_subscription_destination_id uuid NOT NULL
@@ -879,10 +881,13 @@ CREATE TABLE IF NOT EXISTS public.network_event_email_batches (
   next_attempt_at    timestamptz NOT NULL,
   last_attempt_error text,
   resend_email_id    text,
+  email_address_hash text,
   created_at         timestamptz NOT NULL DEFAULT now(),
   sent_at            timestamptz,
   CHECK ((batch_status = 'sent') = (sent_at IS NOT NULL))
 );
+ALTER TABLE public.network_event_email_batches
+  ADD COLUMN IF NOT EXISTS email_address_hash text;
 CREATE INDEX IF NOT EXISTS network_event_email_batches_pending_next_attempt_at_idx
   ON public.network_event_email_batches (next_attempt_at)
   WHERE batch_status = 'pending';

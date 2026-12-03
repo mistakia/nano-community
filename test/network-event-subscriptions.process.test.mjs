@@ -10,6 +10,7 @@ import process_network_event_deliveries, {
 } from '#libs-server/network-event-subscriptions/process-network-event-deliveries.mjs'
 import summarize_network_event_delivery_health from '#libs-server/network-event-subscriptions/summarize-network-event-delivery-health.mjs'
 import { DELIVERY_RETRY_DELAYS_MINUTES } from '#common/network-event-subscriptions.mjs'
+import { hash_email_address } from '#libs-server/network-event-subscriptions/network-event-subscription-secrets.mjs'
 import { mochaGlobalSetup } from './global.mjs'
 import {
   insert_events,
@@ -352,6 +353,47 @@ describe('network event delivery processing', () => {
       ])
       await process_network_event_deliveries({ db: knex, now: at(0), senders })
       expect(calls.email_batches).to.have.length(2)
+    })
+
+    it('sends account emails before alert batches, and records where a batch went', async () => {
+      await two_email_subscriptions_with_a_due_batch()
+      const { subscription } = await insert_test_subscription({
+        destinations: [{ delivery_channel: 'webhook' }]
+      })
+      await knex('network_event_account_emails').insert({
+        account_email_kind: 'subscription_confirmation',
+        email_address_hash: hash_email_address('subscriber@example.com'),
+        network_event_subscription_id:
+          subscription.network_event_subscription_id,
+        next_attempt_at: at(0)
+      })
+      // A slow Resend spends the whole budget on the first send.
+      const { calls, senders } = create_senders()
+      const slow = (send) => async (input) => {
+        await new Promise((resolve) => setTimeout(resolve, 60))
+        return send(input)
+      }
+      await process_network_event_deliveries({
+        db: knex,
+        now: at(0),
+        senders: {
+          ...senders,
+          send_email_batch: slow(senders.send_email_batch),
+          send_account_email: slow(senders.send_account_email)
+        },
+        send_pass_budget_ms: 30
+      })
+      expect(calls.account_emails).to.have.length(1)
+      expect(calls.email_batches).to.have.length(0)
+
+      await process_network_event_deliveries({ db: knex, now: at(0), senders })
+      const sent = await knex('network_event_email_batches').pluck(
+        'email_address_hash'
+      )
+      expect(sent).to.deep.equal([
+        hash_email_address('subscriber@example.com'),
+        hash_email_address('subscriber@example.com')
+      ])
     })
 
     it('stops at the first not_configured send without re-claiming it', async () => {

@@ -655,9 +655,8 @@ export const receive_email_events = handle(async (req, res) => {
 
   const now = new Date()
   const is_applied = await db.transaction(async (trx) => {
-    // The rejected address: an alert batch went to its subscription's
-    // contact address; an account email row holds its recipient's hash.
-    let email_address_hash = null
+    // The rejected address: the batch or account email row holds the hash
+    // of the address it went to, which a contact change since does not move.
     let subscription = null
     const batch = await find_email(
       trx('network_event_email_batches as batch').join(
@@ -668,7 +667,10 @@ export const receive_email_events = handle(async (req, res) => {
       'batch',
       'network_event_email_batch_id',
       tagged_batch_id
-    ).first('destination.network_event_subscription_id')
+    ).first(
+      'destination.network_event_subscription_id',
+      'batch.email_address_hash'
+    )
     const account_email = batch
       ? null
       : await find_email(
@@ -686,13 +688,7 @@ export const receive_email_events = handle(async (req, res) => {
         .forUpdate()
         .first()
     }
-    if (batch && subscription?.contact_email_address) {
-      email_address_hash = hash_email_address(
-        subscription.contact_email_address
-      )
-    } else if (account_email) {
-      email_address_hash = account_email.email_address_hash
-    }
+    const email_address_hash = (batch ?? account_email)?.email_address_hash
     if (!email_address_hash) return false
 
     await trx('network_event_rejected_email_addresses')
@@ -1141,19 +1137,33 @@ export const update_subscription = async ({ trx, subscription, body, now }) => {
     }
   }
 
+  // A page loaded before pause_hours replaced it still sends pause_ends_at.
+  // Ignoring it would pause indefinitely, so refuse it.
+  if (body.pause_ends_at !== undefined) {
+    refuse(400, 'send pause_hours; the server sets pause_ends_at')
+  }
+  if (body.pause_hours !== undefined && body.subscription_status !== 'paused') {
+    refuse(400, 'pause_hours needs subscription_status paused')
+  }
+
   if (body.subscription_status !== undefined) {
     if (is_pending) refuse(409, 'confirm the subscription first')
     if (body.subscription_status === SUBSCRIPTION_STATUSES.paused) {
+      // The server's clock sets the end of a timed pause, so a client with
+      // a skewed clock still gets the pause it asked for.
       let pause_ends_at = null
-      if (body.pause_ends_at !== undefined && body.pause_ends_at !== null) {
-        pause_ends_at = new Date(body.pause_ends_at)
+      if (body.pause_hours !== undefined && body.pause_hours !== null) {
         if (
-          Number.isNaN(pause_ends_at.getTime()) ||
-          pause_ends_at <= now ||
-          pause_ends_at > hours_from(now, TIMED_PAUSE_HOURS + 1)
+          !Number.isInteger(body.pause_hours) ||
+          body.pause_hours < 1 ||
+          body.pause_hours > TIMED_PAUSE_HOURS
         ) {
-          refuse(400, `pause_ends_at must be within ${TIMED_PAUSE_HOURS} hours`)
+          refuse(
+            400,
+            `pause_hours must be a whole number from 1 to ${TIMED_PAUSE_HOURS}`
+          )
         }
+        pause_ends_at = hours_from(now, body.pause_hours)
       }
       changes.subscription_status = SUBSCRIPTION_STATUSES.paused
       changes.pause_ends_at = pause_ends_at
@@ -1530,7 +1540,7 @@ const SIGNED_PARAMETER_KEYS = {
     'include_condition_ended_events',
     'contact_email_address',
     'subscription_status',
-    'pause_ends_at'
+    'pause_hours'
   ],
   delete_network_event_subscription: ['network_event_subscription_id'],
   list_network_event_subscriptions: [],

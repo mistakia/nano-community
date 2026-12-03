@@ -787,11 +787,11 @@ const ManageSubscription = ({ fragment }) => {
     }
   }
 
-  const pause = (pause_ends_at = null) =>
+  const pause = (pause_hours = null) =>
     run(async () => {
       await update_subscription({
         ...auth,
-        changes: { subscription_status: 'paused', pause_ends_at }
+        changes: { subscription_status: 'paused', pause_hours }
       })
       set_is_asking_pause(false)
     })
@@ -929,13 +929,7 @@ const ManageSubscription = ({ fragment }) => {
               size='small'
               variant='contained'
               disableElevation
-              onClick={() =>
-                pause(
-                  new Date(
-                    Date.now() + TIMED_PAUSE_HOURS * 60 * 60 * 1000
-                  ).toISOString()
-                )
-              }>
+              onClick={() => pause(TIMED_PAUSE_HOURS)}>
               Pause for {TIMED_PAUSE_HOURS} h
             </Button>
             <Button size='small' onClick={() => set_is_asking_pause(false)}>
