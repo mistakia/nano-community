@@ -694,6 +694,48 @@ describe('API /network/subscriptions', () => {
       expect(plain).to.have.status(200)
       expect(plain.body.pause_ends_at).to.equal(null)
     })
+
+    it('ends a failure streak on resume, but keeps a disabled webhook clock', async () => {
+      const failing_since = new Date(Date.now() - 2 * 24 * 3600 * 1000)
+      const { subscription, destinations } = await insert_test_subscription({
+        destinations: [
+          {
+            delivery_channel: 'webhook',
+            consecutive_failure_began_at: failing_since
+          },
+          {
+            delivery_channel: 'webhook',
+            destination_status: 'disabled_after_failures',
+            consecutive_failure_began_at: failing_since
+          }
+        ]
+      })
+      const token = decrypt_with_keyring(
+        subscription.management_token_encrypted
+      )
+      const patch = (body) =>
+        as_owner(
+          chai
+            .request(server)
+            .patch(`${BASE}/${subscription.network_event_subscription_id}`),
+          token
+        ).send(body)
+
+      // Paused and resumed with no housekeeping pass in between.
+      expect(await patch({ subscription_status: 'paused' })).to.have.status(200)
+      expect(await patch({ subscription_status: 'active' })).to.have.status(200)
+
+      const clock_of = async ({ network_event_subscription_destination_id }) =>
+        (
+          await knex('network_event_subscription_destinations')
+            .where({ network_event_subscription_destination_id })
+            .first()
+        ).consecutive_failure_began_at
+      expect(await clock_of(destinations[0])).to.equal(null)
+      expect((await clock_of(destinations[1])).getTime()).to.equal(
+        failing_since.getTime()
+      )
+    })
   })
 
   describe('one-click unsubscribe', () => {

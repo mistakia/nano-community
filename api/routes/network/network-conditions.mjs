@@ -2,11 +2,11 @@ import express from 'express'
 
 import { epoch_seconds_sql } from '#libs-server/epoch-seconds.mjs'
 import select_public_network_events from '#libs-server/network-events/select-public-network-events.mjs'
+import { REPRESENTATIVE_ACCOUNT_RE } from '#common/network-event-types.mjs'
 
 const router = express.Router()
 
 const CACHE_SECONDS = 60
-const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 
 // Open conditions: public began rows with no ended row sharing their
 // condition id. producer_coverage gives each producer's latest covered time,
@@ -17,7 +17,7 @@ router.get('/', async (req, res) => {
     const { representative_account } = req.query
     if (
       representative_account !== undefined &&
-      !ACCOUNT_RE.test(representative_account)
+      !REPRESENTATIVE_ACCOUNT_RE.test(representative_account)
     ) {
       return res.status(400).send({ error: 'invalid representative_account' })
     }

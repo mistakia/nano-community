@@ -4,7 +4,8 @@ import select_public_network_events from '#libs-server/network-events/select-pub
 
 import {
   NETWORK_EVENT_SEVERITIES,
-  PUBLIC_NETWORK_EVENT_TYPES
+  PUBLIC_NETWORK_EVENT_TYPES,
+  REPRESENTATIVE_ACCOUNT_RE
 } from '#common/network-event-types.mjs'
 
 const router = express.Router()
@@ -12,7 +13,6 @@ const router = express.Router()
 const MAX_LIMIT = 100
 const DEFAULT_LIMIT = 50
 const CACHE_SECONDS = 60
-const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 const NETWORK_EVENT_ID_RE = /^[0-9a-f]{64}$/
 
 const parse_non_negative_integer = (value, fallback) => {
@@ -53,7 +53,7 @@ router.get('/', async (req, res) => {
     }
     if (
       representative_account !== undefined &&
-      !ACCOUNT_RE.test(representative_account)
+      !REPRESENTATIVE_ACCOUNT_RE.test(representative_account)
     ) {
       return res.status(400).send({ error: 'invalid representative_account' })
     }

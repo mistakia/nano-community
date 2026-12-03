@@ -23,6 +23,7 @@ import cache from '#api/cache.mjs'
 import db from '#db'
 import { setupCron } from '#api/cron.mjs'
 import serve_client from '#api/serve-client.mjs'
+import visitor_address from '#api/visitor-address.mjs'
 import {
   receive_email_events,
   redact_logged_url
@@ -34,12 +35,8 @@ setupCron()
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const logger = debug('api')
 const IS_DEV = process.env.NODE_ENV === 'development'
-// node serves on loopback behind a Cloudflare Tunnel without trust proxy, so
-// req.ip is the tunnel's loopback address; key each limiter on the visitor IP
-// Cloudflare forwards instead
-const visitor_key = (req) => req.headers['cf-connecting-ip'] || req.ip
 const speedLimiter = slowDown({
-  keyGenerator: visitor_key,
+  keyGenerator: visitor_address,
   // the auth suites send more than 50 requests in one run
   skip: () => process.env.NODE_ENV === 'test',
   windowMs: 10 * 60 * 1000, // 10 minutes
@@ -50,7 +47,7 @@ const speedLimiter = slowDown({
 // Separate instance for the site-events collector so its traffic never exhausts
 // (or is exhausted by) the auth limiter's in-memory counter
 const siteEventsLimiter = slowDown({
-  keyGenerator: visitor_key,
+  keyGenerator: visitor_address,
   windowMs: 10 * 60 * 1000,
   delayAfter: 50,
   delayMs: (hits, req) => (hits - req.slowDown.limit) * 500,
@@ -60,7 +57,7 @@ const siteEventsLimiter = slowDown({
 // slowed without touching auth or site events. A poller at the documented
 // once a minute sends 10 requests per window, far below the limit.
 const networkReadLimiter = slowDown({
-  keyGenerator: visitor_key,
+  keyGenerator: visitor_address,
   // the network API suites read the routes many times in one run
   skip: () => process.env.NODE_ENV === 'test',
   windowMs: 10 * 60 * 1000,
@@ -73,7 +70,7 @@ const networkReadLimiter = slowDown({
 // out to a webhook: create, confirmation re-send, manage-link recovery and
 // Send test.
 const subscriptionSendLimiter = slowDown({
-  keyGenerator: visitor_key,
+  keyGenerator: visitor_address,
   skip: () => process.env.NODE_ENV === 'test',
   windowMs: 10 * 60 * 1000,
   delayAfter: 10,
@@ -87,13 +84,7 @@ api.locals.db = db
 api.locals.logger = logger
 api.locals.cache = cache
 
-morgan.token(
-  'remote-addr',
-  (req, res) =>
-    req.headers['cf-connecting-ip'] ||
-    req.ip ||
-    (req.connection && req.connection.remoteAddress)
-)
+morgan.token('remote-addr', (req) => visitor_address(req))
 // The unsubscribe URL carries its token in the query string.
 morgan.token('url', (req) => redact_logged_url(req.originalUrl || req.url))
 api.use(morganDebug('api', 'combined'))

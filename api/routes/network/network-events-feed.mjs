@@ -6,7 +6,8 @@ import load_alias_by_account from '#libs-server/network-events/load-alias-by-acc
 
 import {
   NETWORK_EVENT_SEVERITIES,
-  PUBLIC_NETWORK_EVENT_TYPES
+  PUBLIC_NETWORK_EVENT_TYPES,
+  REPRESENTATIVE_ACCOUNT_RE
 } from '#common/network-event-types.mjs'
 import {
   format_network_event_title,
@@ -18,7 +19,6 @@ const router = express.Router()
 
 const FEED_LIMIT = 50
 const CACHE_SECONDS = 60
-const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 const FEED_TITLE = 'Nano network events'
 const FEED_ID = 'urn:nano-community:network-events'
 const ATOM_CONTENT_TYPE = 'application/atom+xml; charset=utf-8'
@@ -136,7 +136,7 @@ const handle_feed = (format) => async (req, res) => {
     if (
       representative_account !== undefined &&
       (typeof representative_account !== 'string' ||
-        !ACCOUNT_RE.test(representative_account))
+        !REPRESENTATIVE_ACCOUNT_RE.test(representative_account))
     ) {
       return res.status(400).send({ error: 'invalid representative_account' })
     }

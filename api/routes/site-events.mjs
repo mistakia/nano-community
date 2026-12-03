@@ -3,6 +3,7 @@ import crypto from 'crypto'
 import express from 'express'
 
 import db from '#db'
+import visitor_address from '#api/visitor-address.mjs'
 import { isbot } from 'isbot'
 
 const router = express.Router()
@@ -101,10 +102,7 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ error: 'invalid site_event_name' })
     }
 
-    const client_ip =
-      req.headers['cf-connecting-ip'] ||
-      (req.connection && req.connection.remoteAddress) ||
-      'unknown'
+    const client_ip = visitor_address(req) || 'unknown'
     const user_agent = req.get('user-agent') || ''
     const hash_key = await get_or_create_hash_key()
 

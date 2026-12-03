@@ -1,5 +1,6 @@
 import express from 'express'
 
+import visitor_address from '#api/visitor-address.mjs'
 import verify_turnstile_token from '#libs-server/network-event-subscriptions/verify-turnstile-token.mjs'
 import { send_network_event_webhook_test } from '#libs-server/network-event-subscriptions/send-network-event-webhook.mjs'
 import { NETWORK_EVENT_EMAIL_TAGS } from '#libs-server/network-event-subscriptions/send-network-event-email.mjs'
@@ -32,7 +33,10 @@ import verify_community_request, {
 import resolve_signer_account from '#libs-server/resolve-signer-account.mjs'
 import { describe_internal_error } from '#libs-server/network-event-subscriptions/process-network-event-deliveries.mjs'
 
-import { is_public_network_event_type } from '#common/network-event-types.mjs'
+import {
+  REPRESENTATIVE_ACCOUNT_RE,
+  is_public_network_event_type
+} from '#common/network-event-types.mjs'
 import {
   ACCOUNT_EMAIL_KINDS,
   CONFIRMATION_EXPIRY_HOURS,
@@ -63,7 +67,6 @@ const CONFIRMATION_RESEND_INTERVAL_MS = 60 * 1000
 const SEND_TEST_INTERVAL_MS = 10 * 1000
 const RECENT_DELIVERY_LIMIT = 20
 const ESTIMATE_CACHE_SECONDS = 5 * 60
-const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // No display names, lists or quoting: one bare address, so each mailbox has
 // one hash for the per-address caps.
@@ -85,25 +88,18 @@ export const redact_logged_url = (url) =>
     ? url.replace(/([?&]token=)[^&]*/g, '$1[redacted]')
     : url
 
-class RequestRefused extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
-  }
-}
-
 const refuse = (status, message) => {
-  throw new RequestRefused(status, message)
+  throw new CommunityRequestError(status, message)
 }
 
-// Wraps a handler: a RequestRefused answers with its status, anything else is
+// Wraps a handler: a CommunityRequestError answers with its status, anything else is
 // a 500 logged by class and code only, because a database error's message
 // carries its query bindings, contact addresses among them.
 const handle = (handler) => async (req, res) => {
   try {
     await handler(req, res)
   } catch (error) {
-    if (error instanceof RequestRefused) {
+    if (error instanceof CommunityRequestError) {
       return res.status(error.status).send({ error: error.message })
     }
     req.app.locals.logger(
@@ -113,7 +109,6 @@ const handle = (handler) => async (req, res) => {
   }
 }
 
-const visitor_address = (req) => req.headers['cf-connecting-ip'] || req.ip
 const request_visitor_hash = (req) => hash_visitor_address(visitor_address(req))
 
 const hours_from = (now, hours) => new Date(now.getTime() + hours * HOUR_MS)
@@ -141,7 +136,9 @@ const parse_filters = (input, { partial = false } = {}) => {
         !Array.isArray(accounts) ||
         !accounts.length ||
         accounts.some(
-          (account) => typeof account !== 'string' || !ACCOUNT_RE.test(account)
+          (account) =>
+            typeof account !== 'string' ||
+            !REPRESENTATIVE_ACCOUNT_RE.test(account)
         )
       ) {
         refuse(400, 'invalid representative_accounts')
@@ -1097,7 +1094,7 @@ router.post(
           now
         })
       } catch (error) {
-        if (error instanceof RequestRefused) return
+        if (error instanceof CommunityRequestError) return
         throw error
       }
       for (const { network_event_subscription_id } of subscriptions) {
@@ -1246,6 +1243,17 @@ const update_subscription = async ({
     } else if (body.subscription_status === SUBSCRIPTION_STATUSES.active) {
       changes.subscription_status = SUBSCRIPTION_STATUSES.active
       changes.pause_ends_at = null
+      // The pause ended any failure streak. The housekeeping pass clears it
+      // for a pause it sees, but a pause and resume between two passes would
+      // otherwise keep the clock running. A disabled webhook keeps its clock.
+      if (subscription.subscription_status === SUBSCRIPTION_STATUSES.paused) {
+        await trx('network_event_subscription_destinations')
+          .where(where)
+          .whereNot({
+            destination_status: DESTINATION_STATUSES.disabled_after_failures
+          })
+          .update({ consecutive_failure_began_at: null })
+      }
     } else {
       refuse(400, 'invalid subscription_status')
     }
@@ -1388,7 +1396,7 @@ router.post(
             now
           })
         } catch (error) {
-          if (!(error instanceof RequestRefused)) throw error
+          if (!(error instanceof CommunityRequestError)) throw error
         }
       }
       return {
@@ -1835,18 +1843,10 @@ router.post(
   '/signed',
   handle(async (req, res) => {
     const { db } = req.app.locals
-    let verified
-    try {
-      verified = verify_community_request({
-        wire_unit: req.body,
-        actions: SIGNED_SUBSCRIPTION_ACTIONS
-      })
-    } catch (error) {
-      if (error instanceof CommunityRequestError)
-        refuse(error.status, error.message)
-      throw error
-    }
-    const { payload, public_key, message_digest } = verified
+    const { payload, public_key, message_digest } = verify_community_request({
+      wire_unit: req.body,
+      actions: SIGNED_SUBSCRIPTION_ACTIONS
+    })
     check_signed_parameters({
       action: payload.action,
       parameters: payload.parameters
