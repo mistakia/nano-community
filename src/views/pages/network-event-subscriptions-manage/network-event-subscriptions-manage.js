@@ -1079,12 +1079,26 @@ export default function NetworkEventSubscriptionsManagePage() {
   const location = useLocation()
   const [fragment, set_fragment] = useState(read_fragment)
   const [link_count, set_link_count] = useState(0)
+  const opening_hash = useRef(
+    typeof window === 'undefined' ? null : window.location.hash
+  )
 
   // A manage link opened in a tab already on this page changes only the
   // fragment, so the page re-reads it whenever it differs from the part this
   // page keeps in the address bar.
   useEffect(() => {
     if (!location.hash || location.hash === kept_fragment(fragment)) return
+    // The link the page opened with is already read and mounted: only its
+    // one-time parts leave the address bar. A remount here would send its
+    // confirmation a second time and report the link as used.
+    if (location.hash === opening_hash.current) {
+      opening_hash.current = null
+      navigate(`${location.pathname}${kept_fragment(fragment)}`, {
+        replace: true
+      })
+      return
+    }
+    opening_hash.current = null
     const next_fragment = parse_manage_fragment(location.hash)
     set_fragment(next_fragment)
     set_link_count((count) => count + 1)
