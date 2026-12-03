@@ -1137,12 +1137,13 @@ export const update_subscription = async ({ trx, subscription, body, now }) => {
     }
   }
 
-  // A page loaded before pause_hours replaced it still sends pause_ends_at.
-  // Ignoring it would pause indefinitely, so refuse it.
-  if (body.pause_ends_at !== undefined) {
+  // A page loaded before pause_hours replaced it still sends pause_ends_at:
+  // null for a plain pause, which is harmless, and a time for a timed pause,
+  // which ignored would pause indefinitely, so that is refused.
+  if (body.pause_ends_at != null) {
     refuse(400, 'send pause_hours; the server sets pause_ends_at')
   }
-  if (body.pause_hours !== undefined && body.subscription_status !== 'paused') {
+  if (body.pause_hours != null && body.subscription_status !== 'paused') {
     refuse(400, 'pause_hours needs subscription_status paused')
   }
 

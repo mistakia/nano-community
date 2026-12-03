@@ -647,6 +647,14 @@ describe('API /network/subscriptions', () => {
       }
       const without_status = await patch({ pause_hours: 24 })
       expect(without_status).to.have.status(400)
+
+      // An older page's plain pause still works.
+      const plain = await patch({
+        subscription_status: 'paused',
+        pause_ends_at: null
+      })
+      expect(plain).to.have.status(200)
+      expect(plain.body.pause_ends_at).to.equal(null)
     })
   })
 
