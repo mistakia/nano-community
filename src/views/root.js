@@ -5,7 +5,8 @@ import { ThemeProvider } from '@mui/material/styles'
 
 import { store, history } from '@core/store'
 import App from '@components/app'
-import theme from './theme'
+import { use_color_theme } from '@core/color-theme'
+import themes from './theme'
 
 // Import Language Provider
 // import LanguageProvider from 'containers/LanguageProvider';
@@ -29,14 +30,17 @@ import theme from './theme'
  * });
  *  */
 
-const Root = () => (
-  <Provider store={store}>
-    <ThemeProvider theme={theme}>
-      <Router history={history}>
-        <App />
-      </Router>
-    </ThemeProvider>
-  </Provider>
-)
+const Root = () => {
+  const { scheme } = use_color_theme()
+  return (
+    <Provider store={store}>
+      <ThemeProvider theme={themes[scheme]}>
+        <Router history={history}>
+          <App />
+        </Router>
+      </ThemeProvider>
+    </Provider>
+  )
+}
 
 export default Root

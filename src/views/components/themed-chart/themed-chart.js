@@ -1,7 +1,8 @@
 import React from 'react'
 import PropTypes from 'prop-types'
 import ReactEChartsCore from 'echarts-for-react/lib/core'
-import { useColorScheme } from '@mui/material/styles'
+
+import { use_color_theme } from '@core/color-theme'
 
 // echarts draws on a canvas, so the site's CSS variables cannot reach it. Each
 // colour theme is an echarts theme instead, and this wrapper hands the active
@@ -63,8 +64,7 @@ const registered = new WeakSet()
 
 // The active colour scheme, 'light' or 'dark'. Renders again when it changes.
 export function use_chart_scheme() {
-  const { colorScheme } = useColorScheme()
-  return colorScheme === 'dark' ? 'dark' : 'light'
+  return use_color_theme().scheme
 }
 
 export default function ThemedChart({ echarts, ...props }) {

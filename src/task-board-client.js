@@ -33,7 +33,8 @@ import {
   AnchorLink
 } from '@components/task-board'
 
-import theme from './views/theme'
+import themes from './views/theme'
+import { use_color_theme } from '@core/color-theme'
 
 import '@styles/theme.styl'
 import './task-board-client.styl'
@@ -102,10 +103,18 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('app')).render(
-  <Provider store={store}>
-    <ThemeProvider theme={theme}>
+// Follows the reader's colour theme, as the portal does.
+const ThemedApp = () => {
+  const { scheme } = use_color_theme()
+  return (
+    <ThemeProvider theme={themes[scheme]}>
       <App />
     </ThemeProvider>
+  )
+}
+
+createRoot(document.getElementById('app')).render(
+  <Provider store={store}>
+    <ThemedApp />
   </Provider>
 )

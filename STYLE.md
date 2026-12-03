@@ -49,7 +49,8 @@ Every colour is a role in `src/styles/variables.styl`. A role has a light and a 
 - **Fixed colours.** Brand marks (Reddit, Discord) and the live dot keep one value in both themes.
 - **Dark surfaces.** Surfaces step by lightness: ground `#161616`, subtle `#1b1b1b`, paper `#1f1f1f`. The dark theme adds no borders and drops the light theme's elevation shadows.
 - **Charts.** echarts draws on a canvas that CSS variables cannot reach. `src/views/components/themed-chart` wraps every chart and hands it the `nano-dark` echarts theme in the dark theme: transparent background, chrome ink for text, rule colours for axes and grid. A per-chart series colour is a fixed data identity and stays at its chart. A chart's ink-coloured series takes `CHART_COLORS[scheme]` from the same module.
-- **Material-UI.** `src/views/theme.js` declares light and dark colour schemes with `colorSchemeSelector: 'data-theme'`. Its palettes repeat the matching hex values, because Material-UI derives shades from them at build time. Its style overrides read the site's CSS variables.
+- **Theme switch.** `src/core/color-theme.js` resolves the reader's preference to a scheme and writes it as `data-theme` on `<html>`. Its `use_color_theme()` hook re-renders Material-UI, the menu choice and the charts when the scheme changes.
+- **Material-UI.** `src/views/theme.js` builds one plain theme per scheme, and the app hands Material-UI the active one. Material-UI's CSS-variables mode is not used, because it inlines several hundred variables into every prerendered page and overran the page budget. Its palettes repeat the matching hex values, because Material-UI derives shades from them at build time. Its style overrides read the site's CSS variables.
 - **react-table.** `src/styles/theme.styl` maps the `--rt-*` tokens. In both themes the table's ground, surface, frame rule, accent and offset shadow take the site's roles. Under the dark theme every remaining `--rt-*` colour takes the role that means the same thing.
 
 ## Typography
@@ -154,7 +155,7 @@ Reading tier, body 16px:
 - Hover turns a button's ink to the accent and raises it on the offset shadow. A link gains a 2px accent underline.
 - The menu animates background and shadow over 250ms. The live dot pulses every 2s. Unconfirmed blocks spin their status icon.
 - Loading is a Material-UI circular spinner in the chart area.
-- The colour theme follows the system setting until the reader picks Light or Dark in the menu. The choice is stored under `mui-mode`, and a pre-paint script in `src/index.html` applies it before first paint.
+- The colour theme follows the system setting until the reader picks Light or Dark in the menu. The choice is stored under `color-theme`, and a pre-paint script in `src/index.html` applies it before first paint.
 
 ## Microcopy and formatting
 

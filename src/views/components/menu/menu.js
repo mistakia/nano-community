@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { useColorScheme } from '@mui/material/styles'
 
+import { use_color_theme } from '@core/color-theme'
 import SearchBar from '@components/search-bar'
 
 import './menu.styl'
@@ -32,13 +32,10 @@ const THEME_MODES = [
   { mode: 'dark', label: 'Dark' }
 ]
 
-// The colour theme: the system setting, or a fixed light or dark. Material-UI
-// stores the choice and writes data-theme on <html> (src/views/theme.js).
+// The colour theme: the system setting, or a fixed light or dark. The choice
+// is stored and written as data-theme on <html> (src/core/color-theme.js).
 function ThemeChoice() {
-  const { mode, setMode } = useColorScheme()
-  if (!mode) {
-    return null
-  }
+  const { preference, set_preference } = use_color_theme()
 
   return (
     <div className='menu__theme' role='group' aria-label='Colour theme'>
@@ -47,8 +44,8 @@ function ThemeChoice() {
           key={item.mode}
           type='button'
           className='menu__theme-option'
-          aria-pressed={mode === item.mode}
-          onClick={() => setMode(item.mode)}>
+          aria-pressed={preference === item.mode}
+          onClick={() => set_preference(item.mode)}>
           {item.label}
         </button>
       ))}

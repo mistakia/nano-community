@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <!-- Sets data-theme before the first paint, from the reader's stored
-         choice (Material-UI's `mui-mode` key) or else the system setting, so
-         a dark reader never sees a light flash. src/views/theme.js keeps it
-         in step after the app mounts. -->
+         choice (the `color-theme` key) or else the system setting, so a dark
+         reader never sees a light flash. src/core/color-theme.js keeps it in
+         step after the app mounts. -->
     <script>
       ;(function () {
         try {
-          var mode = localStorage.getItem('mui-mode') || 'system'
+          var mode = localStorage.getItem('color-theme') || 'system'
           if (mode === 'system') {
             mode = window.matchMedia('(prefers-color-scheme: dark)').matches
               ? 'dark'

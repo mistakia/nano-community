@@ -5,14 +5,20 @@
 //
 // The light block also answers a bare :root, so a page renders light before
 // any script has set the attribute. The pre-paint script in index.html sets it
-// from the stored choice or the system setting, and Material-UI keeps it in
-// step after that (src/views/theme.js).
+// from the stored choice or the system setting, and src/core/color-theme.js
+// keeps it in step after that.
+//
+// The dark blocks are keyed to a bare [data-theme='dark'], not to :root. The
+// prerender inlines only the CSS that matches its page, which is light, so a
+// :root-keyed dark block would be left out and a dark reader would see light
+// until main.css loads. index.html carries an inert <meta data-theme="dark">
+// so the rule matches during the prerender and is inlined.
 :root
 :root[data-theme='light']
   color-scheme light
   palette_properties($palette_light)
 
-:root[data-theme='dark']
+[data-theme='dark']
   color-scheme dark
   palette_properties($palette_dark)
 
@@ -44,7 +50,7 @@ body
 // takes the role that means the same thing: its inks are the site's inks, its
 // rules the rule, its washes cut from the contrast pole, its blues the
 // selection.
-:root[data-theme='dark']
+[data-theme='dark']
   --rt-text $ink
   --rt-text-muted $ink_muted
   --rt-text-subtle $ink_faint
