@@ -30,6 +30,7 @@ import verify_community_request, {
   is_plain_object
 } from '#libs-server/verify-community-request.mjs'
 import resolve_signer_account from '#libs-server/resolve-signer-account.mjs'
+import { describe_internal_error } from '#libs-server/network-event-subscriptions/process-network-event-deliveries.mjs'
 
 import { is_public_network_event_type } from '#common/network-event-types.mjs'
 import {
@@ -96,7 +97,8 @@ const refuse = (status, message) => {
 }
 
 // Wraps a handler: a RequestRefused answers with its status, anything else is
-// a 500 logged without the request body.
+// a 500 logged by class and code only, because a database error's message
+// carries its query bindings, contact addresses among them.
 const handle = (handler) => async (req, res) => {
   try {
     await handler(req, res)
@@ -104,7 +106,9 @@ const handle = (handler) => async (req, res) => {
     if (error instanceof RequestRefused) {
       return res.status(error.status).send({ error: error.message })
     }
-    req.app.locals.logger(error)
+    req.app.locals.logger(
+      `network event subscriptions ${req.method} ${req.route?.path}: ${describe_internal_error(error)}`
+    )
     return res.status(500).send({ error: 'internal error' })
   }
 }
