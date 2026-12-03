@@ -39,8 +39,8 @@ creation_rules:
   # base-storage (.22): archive delta and subreddit imports.
   - path_regex: ^base-storage/config\.production\.json$
     key_groups:
-      - age: [*base-storage]
+      - age: [*base-storage-post-quantum]
   # nano.community VPS (.104): the app server and its import crons.
   - path_regex: config\.production\.json$
     key_groups:
-      - age: [*nano-community]
+      - age: [*nano-community-post-quantum]
