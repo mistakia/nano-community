@@ -1,12 +1,10 @@
-import crypto from 'crypto'
-
 import config from '#config'
 
 // Cloudflare Turnstile's server check: a form-body POST of the secret and the
-// client token, with the visitor IP and an idempotency key so a retry is
-// safe. A token is valid for 300 seconds and single use is best effort, so
-// callers never rely on it alone against a double submit. Fails closed: a
-// missing secret, a timeout or any error refuses.
+// client token, with the visitor IP. A token is valid for 300 seconds and
+// single use is best effort, so callers never rely on it alone against a
+// double submit. Fails closed: a missing secret, a timeout or any error
+// refuses.
 
 export const TURNSTILE_SITEVERIFY_URL =
   'https://challenges.cloudflare.com/turnstile/v0/siteverify'
@@ -31,8 +29,7 @@ const verify_turnstile_token = async ({
 
   const form = new URLSearchParams({
     secret,
-    response: turnstile_token,
-    idempotency_key: crypto.randomUUID()
+    response: turnstile_token
   })
   if (remote_ip) form.set('remoteip', remote_ip)
 

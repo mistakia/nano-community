@@ -1,5 +1,5 @@
 import select_public_network_events from '#libs-server/network-events/select-public-network-events.mjs'
-import match_network_event_subscription from './match-network-event-subscription.mjs'
+import { match_network_event_filters } from './match-network-event-subscription.mjs'
 
 import { NETWORK_EVENT_PHASES } from '#common/network-event-types.mjs'
 import {
@@ -50,8 +50,6 @@ const load_active_destinations = (trx) =>
     .select(
       'destination.network_event_subscription_destination_id',
       'destination.delivery_channel',
-      'destination.destination_status',
-      'subscription.subscription_status',
       'subscription.representative_accounts',
       'subscription.network_event_types',
       'subscription.include_condition_ended_events'
@@ -111,13 +109,7 @@ const enqueue_network_event_deliveries = async ({
     const deliveries = []
     for (const network_event of network_events) {
       for (const destination of destinations) {
-        if (
-          !match_network_event_subscription({
-            network_event_subscription: destination,
-            network_event_subscription_destination: destination,
-            network_event
-          })
-        ) {
+        if (!match_network_event_filters({ ...destination, network_event })) {
           continue
         }
         const next_attempt_at =

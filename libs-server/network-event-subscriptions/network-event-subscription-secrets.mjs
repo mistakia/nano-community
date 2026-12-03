@@ -121,23 +121,32 @@ export const KEYRING_COLUMNS = [
   }
 ]
 
-// Re-encrypts up to `limit` rows per column sealed under a key other than the
-// current one. Returns how many values it rewrote, so the caller can repeat.
-export const reencrypt_keyring_columns = async ({ db, limit = 500 }) => {
+// Re-encrypts every value sealed under a key other than the current one,
+// `limit` rows per query and at most `max_rounds` queries per column, so one
+// call drains a rotation of any likely size. Returns how many values it
+// rewrote.
+export const reencrypt_keyring_columns = async ({
+  db,
+  limit = 500,
+  max_rounds = 20
+}) => {
   const prefix = `${get_keyring().current_key_id}:`
   let reencrypted_count = 0
   for (const { table, id_column, columns } of KEYRING_COLUMNS) {
     for (const column of columns) {
-      const rows = await db(table)
-        .whereNotNull(column)
-        .whereRaw('left(??, ?) <> ?', [column, prefix.length, prefix])
-        .select(id_column, column)
-        .limit(limit)
-      for (const row of rows) {
-        await db(table)
-          .where({ [id_column]: row[id_column], [column]: row[column] })
-          .update({ [column]: reencrypt_with_current_key(row[column]) })
-        reencrypted_count += 1
+      for (let round = 0; round < max_rounds; round++) {
+        const rows = await db(table)
+          .whereNotNull(column)
+          .whereRaw('left(??, ?) <> ?', [column, prefix.length, prefix])
+          .select(id_column, column)
+          .limit(limit)
+        for (const row of rows) {
+          await db(table)
+            .where({ [id_column]: row[id_column], [column]: row[column] })
+            .update({ [column]: reencrypt_with_current_key(row[column]) })
+          reencrypted_count += 1
+        }
+        if (rows.length < limit) break
       }
     }
   }

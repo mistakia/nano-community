@@ -2,12 +2,8 @@ import {
   NETWORK_EVENT_PHASES,
   is_public_network_event_type
 } from '#common/network-event-types.mjs'
-import {
-  DESTINATION_STATUSES,
-  SUBSCRIPTION_STATUSES
-} from '#common/network-event-subscriptions.mjs'
 
-// The filter half, shared by the worker and the estimate. An event with no
+// A subscription's filters, shared by the worker and the estimate. An event with no
 // representative_account (a network-wide type) passes a representative
 // filter. A first_observation began row is not news and never matches; its
 // ended row still can, so a webhook consumer can close the condition.
@@ -44,17 +40,3 @@ export const match_network_event_filters = ({
   }
   return true
 }
-
-// Only an active destination of an active subscription matches.
-const match_network_event_subscription = ({
-  network_event_subscription,
-  network_event_subscription_destination,
-  network_event
-}) =>
-  network_event_subscription.subscription_status ===
-    SUBSCRIPTION_STATUSES.active &&
-  network_event_subscription_destination.destination_status ===
-    DESTINATION_STATUSES.active &&
-  match_network_event_filters({ ...network_event_subscription, network_event })
-
-export default match_network_event_subscription

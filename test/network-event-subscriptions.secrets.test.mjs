@@ -107,5 +107,15 @@ describe('network event subscription secrets', () => {
         decrypt_with_keyring(destination.webhook_signing_secret_encrypted)
       ).to.match(/^whsec_/)
     })
+
+    it('re-encrypts more rows than one query takes in a single call', async () => {
+      await insert_test_subscription()
+      await insert_test_subscription()
+      delivery_config.webhook_signing_secret_encryption_key_id = 'test_key_2'
+      const first = await reencrypt_keyring_columns({ db: knex, limit: 1 })
+      expect(first.reencrypted_count).to.equal(4)
+      const second = await reencrypt_keyring_columns({ db: knex, limit: 1 })
+      expect(second.reencrypted_count).to.equal(0)
+    })
   })
 })

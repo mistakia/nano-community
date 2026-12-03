@@ -29,9 +29,7 @@ describe('Turnstile verification', () => {
     expect(request.options.body).to.be.instanceOf(URLSearchParams)
     expect(request.options.body.get('response')).to.equal('client-token')
     expect(request.options.body.get('remoteip')).to.equal('203.0.113.5')
-    expect(request.options.body.get('idempotency_key')).to.match(
-      /^[0-9a-f-]{36}$/
-    )
+    expect(request.options.body.has('idempotency_key')).to.equal(false)
     expect(request.options.body.get('secret').length).to.be.above(0)
   })
 

@@ -1,9 +1,7 @@
 /* global describe it */
 import chai from 'chai'
 
-import match_network_event_subscription, {
-  match_network_event_filters
-} from '#libs-server/network-event-subscriptions/match-network-event-subscription.mjs'
+import { match_network_event_filters } from '#libs-server/network-event-subscriptions/match-network-event-subscription.mjs'
 
 const expect = chai.expect
 
@@ -11,14 +9,11 @@ const WATCHED_ACCOUNT = `nano_3${'1'.repeat(59)}`
 const OTHER_ACCOUNT = `nano_3${'3'.repeat(59)}`
 
 const subscription = (overrides = {}) => ({
-  subscription_status: 'active',
   representative_accounts: null,
   network_event_types: ['representative_offline', 'block_fork_detected'],
   include_condition_ended_events: true,
   ...overrides
 })
-
-const active_destination = { destination_status: 'active' }
 
 const offline = (overrides = {}) => ({
   network_event_type: 'representative_offline',
@@ -36,11 +31,7 @@ const fork = {
 }
 
 const matches = (network_event_subscription, network_event) =>
-  match_network_event_subscription({
-    network_event_subscription,
-    network_event_subscription_destination: active_destination,
-    network_event
-  })
+  match_network_event_filters({ ...network_event_subscription, network_event })
 
 describe('network event subscription matching', () => {
   it('matches a listed type and refuses an unlisted one', () => {
@@ -112,27 +103,6 @@ describe('network event subscription matching', () => {
       matches(combined, offline({ representative_account: OTHER_ACCOUNT }))
     ).to.equal(false)
     expect(matches(combined, fork)).to.equal(false)
-  })
-
-  it('never matches a non-active subscription or destination', () => {
-    for (const subscription_status of ['pending_confirmation', 'paused']) {
-      expect(
-        matches(subscription({ subscription_status }), offline())
-      ).to.equal(false)
-    }
-    for (const destination_status of [
-      'paused',
-      'disabled_after_failures',
-      'disabled_after_email_rejection'
-    ]) {
-      expect(
-        match_network_event_subscription({
-          network_event_subscription: subscription(),
-          network_event_subscription_destination: { destination_status },
-          network_event: offline()
-        })
-      ).to.equal(false)
-    }
   })
 
   it('never matches an operator-only type even when listed', () => {
