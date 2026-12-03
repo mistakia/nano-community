@@ -176,6 +176,7 @@ The homepage "Energy a day" figure, the representatives table's Power column and
 
 ## Conventions
 
+- Before changing how anything looks (a `.styl` file, a colour, a chart), read [STYLE.md](STYLE.md). Every colour is a light and dark role in `src/styles/variables.styl`, and `yarn check:color-literals` fails on a literal anywhere else.
 - ESM throughout; `#libs-server/*` import aliases.
 - Node 22 LTS target; SlowBuffer polyfill needed for Node 25.
 - The site menu (`src/views/components/menu/`) renders once in the app shell; a page places its inline wordmark, search and sections with `PageNavigation`.
