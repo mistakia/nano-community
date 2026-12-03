@@ -47,7 +47,7 @@ Every colour is a role in `src/styles/variables.styl`. A role has a light and a 
   - block send and representative change each have an ink, a tint and a rule
   - the task board's stage and priority hues are coloured text, each with a lighter dark value
 - **Fixed colours.** Brand marks (Reddit, Discord) and the live dot keep one value in both themes.
-- **Dark surfaces.** Surfaces step by lightness: ground `#161616`, subtle `#1b1b1b`, paper `#1f1f1f`. The dark theme adds no borders and drops the light theme's elevation shadows.
+- **Dark surfaces.** Surfaces step by lightness: ground `#161616`, subtle `#1b1b1b`, paper `#1f1f1f`. The dark theme adds no borders of its own.
 - **Charts.** echarts draws on a canvas that CSS variables cannot reach. `src/views/components/themed-chart` wraps every chart and hands it the `nano-dark` echarts theme in the dark theme: transparent background, chrome ink for text, rule colours for axes and grid. A per-chart series colour is a fixed data identity and stays at its chart. A chart's ink-coloured series takes `CHART_COLORS[scheme]` from the same module.
 - **Theme switch.** `src/core/color-theme.js` resolves the reader's preference to a scheme and writes it as `data-theme` on `<html>`. Its `use_color_theme()` hook re-renders Material-UI, the menu choice and the charts when the scheme changes.
 - **Material-UI.** `src/views/theme.js` builds one plain theme per scheme, and the app hands Material-UI the active one. Material-UI's CSS-variables mode is not used, because it inlines several hundred variables into every prerendered page and overran the page budget. Its palettes repeat the matching hex values, because Material-UI derives shades from them at build time. Its style overrides read the site's CSS variables.
@@ -58,7 +58,8 @@ Every colour is a role in `src/styles/variables.styl`. A role has a light and a 
 - **IBM Plex Mono** carries figures, chrome and headings: section rows, table headers, buttons, the menu trigger, headline figures.
 - **Inter** carries prose and soft labels: doc paragraphs, section labels, highlight captions, menu links.
 - **Montserrat** (weight 100 to 300) sets the `NANO` wordmark and the account alias.
-- **Roboto Mono** sets doc headings. **Roboto** reaches the page only through Material-UI's DataGrid and Chip defaults.
+- **Roboto Mono** sets doc headings.
+- Material-UI components take Plex Mono from the theme's typography, so the representatives grid, chips, inputs and menus match the chrome.
 - Fonts load from Google Fonts in `src/index.html`.
 
 Instrument tier, body 12px:
@@ -67,12 +68,12 @@ Instrument tier, body 12px:
 | ------------------------------------------------ | ---------- | ------------ | ------------------------------------------------------ |
 | Toggle button label                              | 10         | 0.83         | regular                                                |
 | Section heading overline                         | 10.7 (8pt) | 0.89         | Plex Mono 600, letterspaced 0.1em, capitalized         |
-| Highlight caption                                | 11         | 0.92         | Plex Mono 800, letterspaced 0.2em, uppercase           |
+| Highlight caption                                | 11         | 0.92         | Plex Mono 600, letterspaced 0.2em, uppercase           |
 | Section row, menu trigger, menu link             | 12         | 1.0          | row regular, trigger 600 uppercase letterspaced 0.12em |
 | Network event row, search field, highlight label | 13         | 1.08         | regular                                                |
 | Button, section label                            | 14         | 1.17         | button Plex Mono 500 uppercase, label Inter            |
 | Home property title                              | 20         | 1.67         | Plex Mono 600                                          |
-| Network events page title                        | 26         | 2.17         | 700                                                    |
+| Network events page title                        | 26         | 2.17         | 600                                                    |
 | Highlight figure                                 | 28         | 2.33         | Plex Mono 500, tabular figures, tracking −0.02em       |
 | Home headline                                    | 40         | 3.33         | Plex Mono 600, tracking −0.02em                        |
 
@@ -85,7 +86,7 @@ Reading tier, body 16px:
 | Doc paragraph      | 16  | 1.0          | Inter, line height 1.7             |
 | Doc page title     | 28  | 1.75         | Roboto Mono 700                    |
 
-- Weights run from 400 to 900. Bold is mostly 600, with 700 to 900 on doc headings, highlight captions and filter labels.
+- On the instrument tier, bold is 600 and nothing is heavier. The reading tier's doc headings and table headers keep the browser's 700.
 - Uppercase is reserved for buttons, the menu trigger and highlight captions. Section headings are capitalized.
 
 ## Size and spacing
@@ -104,15 +105,16 @@ Reading tier, body 16px:
 | Menu trigger inset from the corner                | 16   | 0.46              |
 | Gap between home highlight figures                | 24   | 0.69              |
 
-- The section row pitch is about 2.9× its 12px type, looser than the fleet's 2.2×.
+- The section row pitch is about 2.9× its 12px type, looser than the fleet's 2.2×. This is deliberate: half the site is reading pages, and the stats rows sit between prose sections, so they keep the more open pitch. The operator ruled to keep it on 2026-12-03.
 - Content columns cap at 1100px in the menu and 680px on the subscription form.
 
 ## Shape and depth
 
-- Radius is 4px on controls, toggle groups, chips and the menu trigger. Panels use 6px or 8px. The posts container uses 16px, and the menu panel's lower corners use 32px.
+- Radius is 4px or less everywhere: controls, chips, panels, the menu trigger and the menu panel's lower corners. Circles (dots, avatars) are the only exception.
 - A hovered or focused control takes the hard offset shadow, `$offset_shadow` (`4px 4px 0 0`, no blur). Its colour is lifted in the dark theme so it stays visible on the ground.
-- In the light theme, several panels carry Material-UI's blurred elevation shadow (`$card_shadow`, `$raised_shadow`): the representatives weight and delegator panels, doc tables and the posts list. The dark theme drops them.
-- The search field's hover ring is `$focus_shadow`. It is a soft blur in light and a 1px rule in dark.
+- A group sits in one flat hairline frame (`1px solid $rule_faint`) with no shadow and no nested frame: the representatives grid and weight panels, delegators, doc tables, code blocks, images, quotes, the posts list and GitHub discussions.
+- Blurred shadows appear only on overlays: menus, tooltips and the notification toast.
+- The search field takes the offset shadow on hover, like any other control.
 
 ## Layout and chrome
 
@@ -128,7 +130,7 @@ Reading tier, body 16px:
 
 - **Section row.** Label at the left, value at the right, a faint rule under it, 12px Plex Mono. The workhorse of the stats and account pages.
 - **Section heading.** A small letterspaced Plex Mono overline above a group of rows.
-- **Representatives table.** Material-UI DataGrid in Roboto, with uptime bars in a cell and a status mark at the row's left edge.
+- **Representatives table.** Material-UI DataGrid in Plex Mono, with uptime bars in a cell and a status mark at the row's left edge.
 - **Telemetry table.** react-table with grouped column headers, a numbered index column, a sorted-column wash and a view switcher.
 - **Toggle button group.** A 4px hairline frame on paper with 10px labels.
 - **Severity chips.** Info, warning and critical on their tints. Critical adds the negative ink and an inset rule.
@@ -140,7 +142,7 @@ Reading tier, body 16px:
 
 ## Data display
 
-- Figures are set in Plex Mono and right-aligned in section rows. The DataGrid and doc tables set them in sans.
+- Figures are set in Plex Mono, right-aligned in section rows. Only the reading tier's doc tables set them in Inter.
 - Large counts carry thousands separators (`226,694,992`). Weights abbreviate to `M` and `K` with one decimal (`87.6M`).
 - Shares carry two decimals (`29.44%`). Units follow the figure after a space (`832 ms`, `0.4 CPS`, `47.51 secs`).
 - A missing value is a hyphen (`-`).

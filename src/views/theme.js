@@ -95,9 +95,16 @@ const components = {
   }
 }
 
+// Material-UI components are instrument chrome, so they take the site's mono
+// face: the representatives grid, chips, inputs and menus. Prose keeps Inter
+// through the site's own stylesheets.
+const typography = {
+  fontFamily: "'IBM Plex Mono', monospace"
+}
+
 const themes = {
-  light: createTheme({ palette: palettes.light, components }),
-  dark: createTheme({ palette: palettes.dark, components })
+  light: createTheme({ palette: palettes.light, components, typography }),
+  dark: createTheme({ palette: palettes.dark, components, typography })
 }
 
 export default themes

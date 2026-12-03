@@ -89,15 +89,10 @@ $accent_tint = role('accent-tint', #f4faff, #18222e)
 $selection = role('selection', #1976d2, #5ea4f0)
 
 // THE DEPTH. The hard offset shadow marks a hovered or pressed control. Its
-// grey is lifted in the dark theme so it stays visible on the ground. The card
-// shadow is the light theme's Material elevation, and the dark theme drops it
-// because its surfaces already step by lightness.
+// grey is lifted in the dark theme so it stays visible on the ground. A group
+// sits in a flat hairline frame instead of a shadow.
 $offset_shadow_color = role('offset-shadow', #d0d0d0, #454545)
 $offset_shadow = $offset_shadow_color 4px 4px 0px 0px
-$card_shadow = role('card-shadow', unquote('0px 2px 1px -1px rgba(0,0,0,0.2), 0px 1px 1px 0px rgba(0,0,0,0.14), 0px 1px 3px 0px rgba(0,0,0,0.12)'), none)
-$raised_shadow = role('raised-shadow', unquote('0px 3px 1px -2px rgba(0,0,0,0.2), 0px 2px 2px 0px rgba(0,0,0,0.14), 0px 1px 5px 0px rgba(0,0,0,0.12)'), none)
-// The search field's focus ring, and a blurred shadow reserved for overlays.
-$focus_shadow = role('focus-shadow', unquote('0 1px 6px rgba(32,33,36,0.28)'), unquote('0 0 0 1px #5a5a5a'))
 
 // THE MENU TRIGGER. A solid pill on the ground: black in light, near-white in
 // dark, so it reads as the one control that is always there.

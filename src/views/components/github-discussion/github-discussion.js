@@ -26,7 +26,7 @@ export default class GithubDiscussion extends React.Component {
 
     if (!discussion.id) {
       return (
-        <Accordion elevation={2} className='github__discussion'>
+        <Accordion elevation={0} className='github__discussion'>
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
             <div className='github__discussion-title'>
               <Skeleton height={30} />
@@ -42,7 +42,7 @@ export default class GithubDiscussion extends React.Component {
     const html = md.render(discussion.body)
 
     return (
-      <Accordion elevation={2} className='github__discussion'>
+      <Accordion elevation={0} className='github__discussion'>
         <AccordionSummary expandIcon={<ExpandMoreIcon />}>
           <div className='github__discussion-title'>{discussion.title}</div>
           <div className='github__discussion-meta'>
