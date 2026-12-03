@@ -6,7 +6,7 @@ import server from '#api/server.mjs'
 import config from '#config'
 import db from '#db'
 import { mochaGlobalSetup } from './global.mjs'
-import { read_management_token } from '../cli/index.mjs'
+import { read_management_link } from '../cli/index.mjs'
 import { create_test_key } from './utils/sign-community-request.mjs'
 import { reset_network_event_subscriptions } from './utils/network-event-subscription-fixtures.mjs'
 
@@ -125,6 +125,39 @@ describe('CLI subscriptions commands', function () {
     expect(await db('network_event_subscriptions')).to.have.length(0)
   })
 
+  it('re-asks a mistyped yes or no, takes blank as yes, and refuses a link for another subscription', async () => {
+    const created = await run_cli(
+      ['subscriptions', 'create'],
+      [
+        owner_key.private_key,
+        'all',
+        'representative_offline',
+        'maybe',
+        '',
+        '',
+        '',
+        'https://hooks.example.com/second',
+        'n',
+        'y'
+      ]
+    )
+    expect(created.code, created.stderr).to.equal(0)
+    expect(created.stdout).to.include('Answer y or n.')
+    const row = await db('network_event_subscriptions')
+      .where({ owner_account: owner_key.account })
+      .first()
+    expect(row.representative_accounts).to.equal(null)
+    expect(row.include_condition_ended_events).to.equal(true)
+
+    const other_link = `https://nano.community/network-events/subscriptions/manage#subscription=${row.network_event_subscription_id}&token=x`
+    const claimed = await run_cli(
+      ['subscriptions', 'claim', network_event_subscription_id],
+      [claimer_key.private_key, other_link]
+    )
+    expect(claimed.code).to.equal(1)
+    expect(claimed.stderr).to.include('different subscription')
+  })
+
   it('refuses a malformed subscription id before reading the key', async () => {
     const { code, stdout, stderr } = await run_cli(
       ['subscriptions', 'delete', 'not-a-uuid'],
@@ -141,9 +174,15 @@ describe('CLI management token input', () => {
     // base-secret-scan: declared-fixture
     const link =
       'https://nano.community/network-events/subscriptions/manage#subscription=0b6f3c1e-5d2a-4f7b-9c8e-1a2b3c4d5e6f&token=abc_DEF-123'
-    expect(read_management_token(link)).to.equal('abc_DEF-123')
-    expect(read_management_token(link.split('#')[1])).to.equal('abc_DEF-123')
-    expect(read_management_token(' abc_DEF-123 ')).to.equal('abc_DEF-123')
-    expect(read_management_token('')).to.equal('')
+    const from_link = {
+      token: 'abc_DEF-123',
+      network_event_subscription_id: '0b6f3c1e-5d2a-4f7b-9c8e-1a2b3c4d5e6f'
+    }
+    expect(read_management_link(link)).to.deep.equal(from_link)
+    expect(read_management_link(link.split('#')[1])).to.deep.equal(from_link)
+    expect(read_management_link(' abc_DEF-123 ')).to.deep.equal({
+      token: 'abc_DEF-123'
+    })
+    expect(read_management_link('')).to.deep.equal({ token: '' })
   })
 })

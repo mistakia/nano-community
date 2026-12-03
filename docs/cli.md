@@ -24,7 +24,7 @@ Version 0.1.0 or later is required. Earlier versions sign in a format the API no
 
 The CLI needs Node.js 20.19 or later. From 0.7.0 it has no dependencies: installing it fetches only its own files, and it signs with code it carries. Every version from 0.5.0 on is published from this repository's GitHub workflow with npm provenance, which links the package to the commit it was built from. `npm view nano-community-cli dist.attestations` shows it, and `npm audit signatures` in a project that installs it verifies it.
 
-To run it once without installing, use `npx nano-community-cli@0.10.0 <command>`.
+To run it once without installing, use `npx nano-community-cli@0.10.1 <command>`.
 
 ### Obtaining your account private key
 
@@ -191,11 +191,11 @@ nano-community subscriptions delete <network_event_subscription_id>
 nano-community subscriptions claim <network_event_subscription_id>
 ```
 
-- `create` prompts for the representative accounts (comma-separated, blank for every one), the event types, whether to also send when a condition ends, a contact email address (blank for none), an email cadence (`each_event`, `hourly_digest` or `daily_digest`, blank for no email), and webhook URLs (comma-separated, blank for none). A subscription with an email destination needs a contact email address, which is confirmed by email.
+- `create` prompts for the representative accounts (comma-separated, or `all` or blank for every one), the event types, whether to also send when a condition ends (blank for yes), a contact email address (blank for none), an email cadence (`each_event`, `hourly_digest` or `daily_digest`, blank for no email), and webhook URLs (comma-separated, blank for none). A subscription with an email destination needs a contact email address, which is confirmed by email.
 - `create` prints the subscription, then prints the management token and each webhook signing secret once, on standard error. Store them at once. nano.community cannot show them again.
-- `list` prints the subscriptions the account owns.
-- `update` asks for the same filters, the contact email address and a status of `active` or `paused`. A blank answer keeps the field. It does not change destinations, which the management token controls through the API or the manage page.
+- `list` prints the subscriptions the account owns. Its output, like `create`'s, includes each webhook URL, so keep it private when a URL carries a token, as Discord and Slack webhook URLs do.
+- `update` asks for the same filters, the contact email address and a status of `active` or `paused`. A blank answer keeps the field, and `all` switches the representatives to every one. It does not change destinations, which the management token controls through the API or the manage page.
 - `delete` deletes the subscription and its destinations.
-- `claim` makes the account the owner of a subscription made on the web. It asks at a hidden prompt for the manage link, or its `token=` value, and sends it in a header so it is never part of the signed message.
+- `claim` makes the account the owner of a subscription made on the web. It asks at a hidden prompt for the manage link, or its `token=` value, and sends it in a header so it is never part of the signed message. A manage link for a different subscription than the one named is refused.
 
 Event types are checked by the server, and the valid ones are in the [Network Events API](/getting-started-devs/network-events-api). An account may own up to 20 subscriptions.

@@ -271,12 +271,25 @@ const send_message = async ({
 
 // Asks for each field, then lets the operator change any before signing.
 // Answers are strings.
+// A field may carry validate(answer), which returns a problem to show before
+// asking again, so a mistyped answer is fixed where it is typed.
+const ask_valid = async ({ message, validate }, ended) => {
+  for (;;) {
+    const answer = await ask(message)
+    if (answer === null) throw new Error(ended)
+    const problem = validate?.(answer)
+    if (!problem) return answer
+    console.log(problem)
+  }
+}
+
 const ask_fields = async (fields) => {
   const content = {}
-  for (const { name, message } of fields) {
-    const answer = await ask(message)
-    if (answer === null) throw new Error('Input ended before every field')
-    content[name] = answer
+  for (const field of fields) {
+    content[field.name] = await ask_valid(
+      field,
+      'Input ended before every field'
+    )
   }
   const names = fields.map(({ name }) => name)
   for (;;) {
@@ -290,9 +303,13 @@ const ask_fields = async (fields) => {
       console.log(`No field named ${printable(field)}`)
       continue
     }
-    const value = await ask(`Enter new value for ${field}:`)
-    if (value === null) throw new Error('Input ended before the new value')
-    content[field] = value
+    content[field] = await ask_valid(
+      {
+        ...fields.find(({ name }) => name === field),
+        message: `Enter new value for ${field}:`
+      },
+      'Input ended before the new value'
+    )
   }
 }
 
@@ -587,10 +604,14 @@ const SUBSCRIPTIONS_PATH = '/api/network/subscriptions/signed'
 const SUBSCRIPTION_ID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
+const YES_NO_RE = /^\s*(y|yes|n|no)?\s*$/i
+const validate_yes_no = (value) =>
+  YES_NO_RE.test(value) ? null : 'Answer y or n.'
+
 const SUBSCRIPTION_FIELDS = [
   {
     name: 'representative_accounts',
-    message: 'Representative accounts, comma-separated (blank for every one):'
+    message: 'Representative accounts, comma-separated, or all (blank for all):'
   },
   {
     name: 'network_event_types',
@@ -599,7 +620,8 @@ const SUBSCRIPTION_FIELDS = [
   },
   {
     name: 'include_condition_ended_events',
-    message: 'Also send when a condition ends? (y/n):'
+    message: 'Also send when a condition ends? (Y/n):',
+    validate: validate_yes_no
   },
   { name: 'contact_email_address', message: 'Contact email (blank for none):' },
   {
@@ -619,15 +641,37 @@ const split_list = (value) =>
     .map((item) => item.trim())
     .filter(Boolean)
 
-const parse_yes_no = (value, field) => {
-  const answer = value.trim().toLowerCase()
-  if (['y', 'yes'].includes(answer)) return true
-  if (['n', 'no'].includes(answer)) return false
-  throw new Error(`${field} must be y or n`)
-}
+// The update prompts: a blank answer keeps the field.
+const SUBSCRIPTION_UPDATE_FIELDS = [
+  {
+    name: 'representative_accounts',
+    message: 'Representative accounts, comma-separated, or all (blank to keep):'
+  },
+  {
+    name: 'network_event_types',
+    message: 'Event types, comma-separated (blank to keep):'
+  },
+  {
+    name: 'include_condition_ended_events',
+    message: 'Also send when a condition ends? (y/n, blank to keep):',
+    validate: validate_yes_no
+  },
+  {
+    name: 'contact_email_address',
+    message: 'Contact email (blank to keep):'
+  },
+  {
+    name: 'subscription_status',
+    message: 'Status: active or paused (blank to keep):'
+  }
+]
+
+// Blank answers yes, the server's default.
+const parse_yes_no = (value) => !/^\s*n(o)?\s*$/i.test(value)
 
 // The answers as signed parameters. With skip_blank, a blank answer leaves
-// its field out, so an update changes only what was typed.
+// its field out, so an update changes only what was typed. "all", or a blank
+// create answer, means every representative.
 const build_subscription_parameters = (
   answers,
   { skip_blank = false } = {}
@@ -636,15 +680,17 @@ const build_subscription_parameters = (
   const is_set = (name) => !skip_blank || answers[name].trim() !== ''
   if (is_set('representative_accounts')) {
     const accounts = split_list(answers.representative_accounts)
-    parameters.representative_accounts = accounts.length ? accounts : null
+    const is_all =
+      !accounts.length ||
+      (accounts.length === 1 && accounts[0].toLowerCase() === 'all')
+    parameters.representative_accounts = is_all ? null : accounts
   }
   if (is_set('network_event_types')) {
     parameters.network_event_types = split_list(answers.network_event_types)
   }
   if (is_set('include_condition_ended_events')) {
     parameters.include_condition_ended_events = parse_yes_no(
-      answers.include_condition_ended_events,
-      'include_condition_ended_events'
+      answers.include_condition_ended_events
     )
   }
   if (answers.contact_email_address.trim()) {
@@ -757,15 +803,7 @@ const update_subscription = {
     const network_event_subscription_id = check_subscription_id(id)
     const key = await load_private_key()
     console.log('Leave a field blank to keep it.')
-    const answers = await ask_fields([
-      ...SUBSCRIPTION_FIELDS.filter(
-        ({ name }) => !['email_cadence', 'webhook_urls'].includes(name)
-      ),
-      {
-        name: 'subscription_status',
-        message: 'Status: active or paused (blank to keep):'
-      }
-    ])
+    const answers = await ask_fields(SUBSCRIPTION_UPDATE_FIELDS)
     const parameters = {
       network_event_subscription_id,
       ...build_subscription_parameters(answers, { skip_blank: true })
@@ -800,14 +838,19 @@ const delete_subscription = {
 }
 
 // A manage link carries subscription=<id>&token=<token> after its #. Accepts
-// the whole link, its fragment, or the bare token.
-export const read_management_token = (input) => {
+// the whole link, its fragment, or the bare token. The subscription id is
+// returned when the input carries one.
+export const read_management_link = (input) => {
   const value = (input || '').trim()
   const fragment = value.includes('#')
     ? value.slice(value.indexOf('#') + 1)
     : value
-  if (!fragment.includes('=')) return value
-  return new URLSearchParams(fragment).get('token') || ''
+  if (!fragment.includes('=')) return { token: value }
+  const params = new URLSearchParams(fragment)
+  return {
+    token: params.get('token') || '',
+    network_event_subscription_id: params.get('subscription')?.toLowerCase()
+  }
 }
 
 const claim_subscription = {
@@ -820,10 +863,17 @@ const claim_subscription = {
     const key = await load_private_key()
     // The token goes in a header, never in the signed message, so it is
     // neither shown in the review nor kept in the message.
-    const management_token = read_management_token(
+    const link = read_management_link(
       await ask_hidden('Manage link, or its token= value (hidden):')
     )
+    const management_token = link.token
     if (!management_token) throw new Error('A management token is required')
+    if (
+      link.network_event_subscription_id &&
+      link.network_event_subscription_id !== network_event_subscription_id
+    ) {
+      throw new Error('That manage link is for a different subscription')
+    }
     await sign_subscription_action({
       api_url,
       key,
