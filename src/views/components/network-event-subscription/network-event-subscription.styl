@@ -383,7 +383,7 @@ $stop = #bf4f4f
 
 .event-subscription__kv
   display grid
-  grid-template-columns max-content 1fr auto
+  grid-template-columns max-content 1fr
   align-items baseline
   gap 10px 24px
   margin 0
@@ -395,6 +395,10 @@ $stop = #bf4f4f
   dd
     margin 0
     overflow-wrap anywhere
+
+// The manage page's settings list carries an action column.
+.event-subscription__kv--actions
+  grid-template-columns max-content 1fr auto
 
   .MuiButton-text
     padding 0 2px
@@ -515,6 +519,12 @@ $stop = #bf4f4f
     font-size 12px
 
   .event-subscription__kv
+    grid-template-columns 1fr
+
+    dt
+      margin-bottom -8px
+
+  .event-subscription__kv--actions
     grid-template-columns 1fr auto
 
     dt

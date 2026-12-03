@@ -606,7 +606,7 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
         </>
       ) : (
         <>
-          <dl className='event-subscription__kv'>
+          <dl className='event-subscription__kv event-subscription__kv--actions'>
             <dt>Representatives</dt>
             <dd>{describe_representatives(saved_filters)}</dd>
             <dd>
