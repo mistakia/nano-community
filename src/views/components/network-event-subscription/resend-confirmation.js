@@ -4,6 +4,7 @@ import Button from '@mui/material/Button'
 
 import { resend_confirmation } from '@core/network-event-subscriptions'
 import Turnstile from './turnstile'
+import use_one_request from './use-one-request'
 
 const RESEND_INTERVAL_SECONDS = 60
 
@@ -19,7 +20,7 @@ export default function ResendConfirmation({
   const [last_sent_at, set_last_sent_at] = useState(sent_at)
   const [now, set_now] = useState(Date.now())
   const [message, set_message] = useState(null)
-  const [is_sending, set_is_sending] = useState(false)
+  const [is_sending, run_one] = use_one_request()
 
   useEffect(() => set_last_sent_at(sent_at), [sent_at])
 
@@ -35,24 +36,23 @@ export default function ResendConfirmation({
       )
     : 0
 
-  const send = async () => {
-    set_is_sending(true)
-    set_message(null)
-    try {
-      await resend_confirmation({
-        network_event_subscription_id,
-        token,
-        turnstile_token
-      })
-      set_last_sent_at(Date.now())
-      set_message('Sent again.')
-    } catch (error) {
-      set_message(error.message)
-    } finally {
-      set_is_sending(false)
-      set_turnstile_reset_key((key) => key + 1)
-    }
-  }
+  const send = () =>
+    run_one(async () => {
+      set_message(null)
+      try {
+        await resend_confirmation({
+          network_event_subscription_id,
+          token,
+          turnstile_token
+        })
+        set_last_sent_at(Date.now())
+        set_message('Sent again.')
+      } catch (error) {
+        set_message(error.message)
+      } finally {
+        set_turnstile_reset_key((key) => key + 1)
+      }
+    })
 
   return (
     <div className='event-subscription__stack'>

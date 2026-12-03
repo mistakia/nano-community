@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import PropTypes from 'prop-types'
 import Button from '@mui/material/Button'
 
+import use_one_request from './use-one-request'
 import { test_destination } from '@core/network-event-subscriptions'
 import { EMAIL_CADENCES } from '#common/network-event-subscriptions.mjs'
 
@@ -22,23 +23,21 @@ export const WebhookTest = ({
   is_waiting_for_confirmation = false
 }) => {
   const [result, set_result] = useState(null)
-  const [is_sending, set_is_sending] = useState(false)
+  const [is_sending, run_one] = use_one_request()
 
-  const send = async () => {
-    set_is_sending(true)
-    try {
-      const response = await test_destination({
-        network_event_subscription_id,
-        network_event_subscription_destination_id,
-        token
-      })
-      set_result({ ...response, tested_at: Date.now() })
-    } catch (error) {
-      set_result({ error: error.message, tested_at: Date.now() })
-    } finally {
-      set_is_sending(false)
-    }
-  }
+  const send = () =>
+    run_one(async () => {
+      try {
+        const response = await test_destination({
+          network_event_subscription_id,
+          network_event_subscription_destination_id,
+          token
+        })
+        set_result({ ...response, tested_at: Date.now() })
+      } catch (error) {
+        set_result({ error: error.message, tested_at: Date.now() })
+      }
+    })
 
   const is_ok =
     result &&

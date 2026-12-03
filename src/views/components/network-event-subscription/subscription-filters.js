@@ -12,6 +12,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import {
   NETWORK_EVENT_TYPE_GROUPS,
   PUBLIC_NETWORK_EVENT_TYPES,
+  REPRESENTATIVE_ACCOUNT_RE,
   get_network_event_type
 } from '#common/network-event-types.mjs'
 import { MAX_REPRESENTATIVE_ACCOUNTS_PER_SUBSCRIPTION } from '#common/network-event-subscriptions.mjs'
@@ -21,7 +22,6 @@ import {
   resolve_account_aliases
 } from '@core/network-event-subscriptions'
 
-export const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 const ESTIMATE_DELAY_MS = 400
 
 export const short_account = (account) =>
@@ -105,7 +105,7 @@ const RepresentativePicker = ({ representatives, on_change }) => {
       return
     }
     const address = value.replace(/^xrb_/, 'nano_')
-    if (ACCOUNT_RE.test(address)) {
+    if (REPRESENTATIVE_ACCOUNT_RE.test(address)) {
       const [resolved] = await with_aliases([address])
       add_representative(resolved)
       return

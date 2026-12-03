@@ -41,6 +41,11 @@ export const NETWORK_EVENT_PHASES = {
 
 export const NETWORK_EVENT_SEVERITIES = ['info', 'warning', 'critical']
 
+// A representative account as events, filters and subscriptions name it: the
+// nano_ form only.
+export const REPRESENTATIVE_ACCOUNT_RE =
+  /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
+
 const PHASES_BY_KIND = {
   [NETWORK_EVENT_KINDS.condition]: [
     NETWORK_EVENT_PHASES.began,

@@ -20,6 +20,7 @@ import {
 import {
   NETWORK_EVENT_SEVERITIES,
   PUBLIC_NETWORK_EVENT_TYPES,
+  REPRESENTATIVE_ACCOUNT_RE,
   get_network_event_type
 } from '#common/network-event-types.mjs'
 import { format_network_event_title } from '#common/format-network-event-title.mjs'
@@ -27,7 +28,6 @@ import { format_network_event_title } from '#common/format-network-event-title.m
 import './network-events.styl'
 
 const PAGE_SIZE = 25
-const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 
 const NetworkEventRow = ({ network_event }) => {
   const [expanded, set_expanded] = useState(false)
@@ -131,7 +131,9 @@ export default function NetworkEventsPage({
   // cursors from the last and first row on screen.
   const [cursor, set_cursor] = useState({})
 
-  const representative_account = ACCOUNT_RE.test(account_input.trim())
+  const representative_account = REPRESENTATIVE_ACCOUNT_RE.test(
+    account_input.trim()
+  )
     ? account_input.trim()
     : ''
   const is_account_invalid =

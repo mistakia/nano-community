@@ -20,6 +20,7 @@ import {
   describe_types,
   filters_problem,
   to_api_filters,
+  use_one_request,
   with_aliases
 } from '@components/network-event-subscription'
 import {
@@ -142,15 +143,16 @@ ConfirmAddress.propTypes = {
 
 const Unsubscribe = ({ unsubscribe_token }) => {
   const [state, set_state] = useState('asking')
-  const unsubscribe = async () => {
-    set_state('working')
-    try {
-      await unsubscribe_email({ unsubscribe_token })
-      set_state('done')
-    } catch (error) {
-      set_state(error.message)
-    }
-  }
+  const [is_working, run_one] = use_one_request()
+  const unsubscribe = () =>
+    run_one(async () => {
+      try {
+        await unsubscribe_email({ unsubscribe_token })
+        set_state('done')
+      } catch (error) {
+        set_state(error.message)
+      }
+    })
   return (
     <>
       <h1>Unsubscribe</h1>
@@ -168,11 +170,11 @@ const Unsubscribe = ({ unsubscribe_token }) => {
           <Button
             variant='contained'
             disableElevation
-            disabled={state === 'working'}
+            disabled={is_working}
             onClick={unsubscribe}>
             Unsubscribe
           </Button>
-          {!['asking', 'working'].includes(state) && (
+          {state !== 'asking' && !is_working && (
             <div className='event-subscription__notice error' role='alert'>
               {state}
             </div>
@@ -219,7 +221,7 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
   const [is_rotating, set_is_rotating] = useState(false)
   const [rotation, set_rotation] = useState(null)
   const [is_removing, set_is_removing] = useState(false)
-  const [is_busy, set_is_busy] = useState(false)
+  const [is_busy, run_one] = use_one_request()
   const is_webhook = destination.delivery_channel === DELIVERY_CHANNELS.webhook
   const ids = {
     ...auth,
@@ -227,19 +229,15 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
       destination.network_event_subscription_destination_id
   }
 
-  // One request at a time, so a double click never sends an action twice.
-  const run = async (action) => {
-    if (is_busy) return
-    set_is_busy(true)
-    set_problem(null)
-    try {
-      await action()
-    } catch (error) {
-      set_problem(error.message)
-    } finally {
-      set_is_busy(false)
-    }
-  }
+  const run = (action) =>
+    run_one(async () => {
+      set_problem(null)
+      try {
+        await action()
+      } catch (error) {
+        set_problem(error.message)
+      }
+    })
 
   const set_status = (destination_status) =>
     run(async () => {
@@ -444,7 +442,7 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
   const [is_adding, set_is_adding] = useState(false)
   const [created_secret, set_created_secret] = useState(null)
   const [problem, set_problem] = useState(null)
-  const [is_busy, set_is_busy] = useState(false)
+  const [is_busy, run_one] = use_one_request()
   const webhook_count = subscription.destinations.filter(
     (destination) => destination.delivery_channel === DELIVERY_CHANNELS.webhook
   ).length
@@ -454,24 +452,21 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
 
   // A second click while a webhook is being added would create a second
   // webhook whose secret is never shown, so one request runs at a time.
-  const add = async (destination) => {
-    if (is_busy) return
-    set_is_busy(true)
-    set_problem(null)
-    try {
-      const result = await add_destination({ ...auth, destination })
-      if (result.webhook_signing_secret) {
-        set_created_secret(result.webhook_signing_secret)
-        set_webhook_url('')
-        set_is_adding(false)
+  const add = (destination) =>
+    run_one(async () => {
+      set_problem(null)
+      try {
+        const result = await add_destination({ ...auth, destination })
+        if (result.webhook_signing_secret) {
+          set_created_secret(result.webhook_signing_secret)
+          set_webhook_url('')
+          set_is_adding(false)
+        }
+        await on_changed()
+      } catch (error) {
+        set_problem(error.message)
       }
-      await on_changed()
-    } catch (error) {
-      set_problem(error.message)
-    } finally {
-      set_is_busy(false)
-    }
-  }
+    })
 
   return (
     <div className='event-subscription__destination'>
@@ -554,7 +549,7 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
   const [turnstile_token, set_turnstile_token] = useState(null)
   const [turnstile_reset_key, set_turnstile_reset_key] = useState(0)
   const [problem, set_problem] = useState(null)
-  const [is_saving, set_is_saving] = useState(false)
+  const [is_saving, run_one] = use_one_request()
   const is_pending =
     subscription.subscription_status ===
     SUBSCRIPTION_STATUSES.pending_confirmation
@@ -565,20 +560,17 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
     include_condition_ended_events: subscription.include_condition_ended_events
   }
 
-  const save = async (changes, after) => {
-    if (is_saving) return
-    set_is_saving(true)
-    set_problem(null)
-    try {
-      await update_subscription({ ...auth, changes })
-      after()
-      await on_changed()
-    } catch (error) {
-      set_problem(error.message)
-    } finally {
-      set_is_saving(false)
-    }
-  }
+  const save = (changes, after) =>
+    run_one(async () => {
+      set_problem(null)
+      try {
+        await update_subscription({ ...auth, changes })
+        after()
+        await on_changed()
+      } catch (error) {
+        set_problem(error.message)
+      }
+    })
 
   const start_filter_edit = () => {
     set_filters(saved_filters)
@@ -794,7 +786,7 @@ const ManageSubscription = ({ fragment }) => {
   )
   const [is_asking_delete, set_is_asking_delete] = useState(false)
   const [problem, set_problem] = useState(null)
-  const [is_busy, set_is_busy] = useState(false)
+  const [is_busy, run_one] = use_one_request()
   const has_started = useRef(false)
 
   const load = async () => {
@@ -838,19 +830,16 @@ const ManageSubscription = ({ fragment }) => {
     start()
   }, [])
 
-  const run = async (action) => {
-    if (is_busy) return
-    set_is_busy(true)
-    set_problem(null)
-    try {
-      await action()
-      await load()
-    } catch (error) {
-      set_problem(error.message)
-    } finally {
-      set_is_busy(false)
-    }
-  }
+  const run = (action) =>
+    run_one(async () => {
+      set_problem(null)
+      try {
+        await action()
+        await load()
+      } catch (error) {
+        set_problem(error.message)
+      }
+    })
 
   const pause = (pause_hours = null) =>
     run(async () => {
@@ -1088,6 +1077,7 @@ export default function NetworkEventSubscriptionsManagePage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [fragment, set_fragment] = useState(read_fragment)
+  const [link_count, set_link_count] = useState(0)
 
   // A manage link opened in a tab already on this page changes only the
   // fragment, so the page re-reads it whenever it differs from the part this
@@ -1096,6 +1086,7 @@ export default function NetworkEventSubscriptionsManagePage() {
     if (!location.hash || location.hash === kept_fragment(fragment)) return
     const next_fragment = parse_manage_fragment(location.hash)
     set_fragment(next_fragment)
+    set_link_count((count) => count + 1)
     navigate(`${location.pathname}${kept_fragment(next_fragment)}`, {
       replace: true
     })
@@ -1129,18 +1120,10 @@ export default function NetworkEventSubscriptionsManagePage() {
       />
       <div
         className='event-subscription'
-        key={
-          // A link that adds a confirmation or pause action to the open
-          // subscription must remount it, so its one-time effect runs.
-          [
-            kept_fragment(fragment),
-            fragment.confirmation,
-            fragment.unsubscribe,
-            fragment.action
-          ]
-            .filter(Boolean)
-            .join('|')
-        }>
+        // Every link opened here remounts the page, so its one-time
+        // confirmation or pause action runs, even when it is the same link
+        // as the one before.
+        key={link_count}>
         {content}
       </div>
       <PageNavigation />

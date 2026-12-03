@@ -15,7 +15,6 @@ import {
   EMAIL_CADENCE_LABELS,
   ResendConfirmation,
   SecretValue,
-  ACCOUNT_RE,
   SubscriptionFilters,
   Turnstile,
   WebhookPayloadPreview,
@@ -25,6 +24,7 @@ import {
   describe_types,
   filters_problem,
   to_api_filters,
+  use_one_request,
   with_aliases
 } from '@components/network-event-subscription'
 import {
@@ -35,6 +35,7 @@ import {
 import {
   NETWORK_EVENT_SEVERITIES,
   PUBLIC_NETWORK_EVENT_TYPES,
+  REPRESENTATIVE_ACCOUNT_RE,
   get_network_event_type
 } from '#common/network-event-types.mjs'
 import {
@@ -83,7 +84,7 @@ const initial_accounts = (query) => [
       .getAll('representative_account')
       .flatMap((value) => value.split(','))
       .map((value) => value.trim())
-      .filter((value) => ACCOUNT_RE.test(value))
+      .filter((value) => REPRESENTATIVE_ACCOUNT_RE.test(value))
   )
 ]
 
@@ -100,29 +101,27 @@ const CheckInbox = ({ created, contact_email_address, on_address_change }) => {
   const [message, set_message] = useState(null)
   const [turnstile_token, set_turnstile_token] = useState(null)
   const [turnstile_reset_key, set_turnstile_reset_key] = useState(0)
-  const [is_saving, set_is_saving] = useState(false)
+  const [is_saving, run_one] = use_one_request()
 
-  const save_address = async () => {
-    if (is_saving) return
-    set_is_saving(true)
-    set_message(null)
-    try {
-      await update_subscription({
-        network_event_subscription_id:
-          subscription.network_event_subscription_id,
-        token: created.management_token,
-        changes: { contact_email_address: address.trim(), turnstile_token }
-      })
-      on_address_change(address.trim())
-      set_sent_at(Date.now())
-      set_is_editing(false)
-    } catch (error) {
-      set_message(error.message)
-    } finally {
-      set_is_saving(false)
-      set_turnstile_reset_key((key) => key + 1)
-    }
-  }
+  const save_address = () =>
+    run_one(async () => {
+      set_message(null)
+      try {
+        await update_subscription({
+          network_event_subscription_id:
+            subscription.network_event_subscription_id,
+          token: created.management_token,
+          changes: { contact_email_address: address.trim(), turnstile_token }
+        })
+        on_address_change(address.trim())
+        set_sent_at(Date.now())
+        set_is_editing(false)
+      } catch (error) {
+        set_message(error.message)
+      } finally {
+        set_turnstile_reset_key((key) => key + 1)
+      }
+    })
 
   return (
     <>
@@ -334,7 +333,7 @@ const SubscriptionForm = ({ on_created }) => {
   const [turnstile_token, set_turnstile_token] = useState(null)
   const [turnstile_reset_key, set_turnstile_reset_key] = useState(0)
   const [problem, set_problem] = useState(null)
-  const [is_submitting, set_is_submitting] = useState(false)
+  const [is_submitting, run_one] = use_one_request()
 
   // Pre-filled accounts read by alias once the labels arrive.
   useEffect(() => {
@@ -368,39 +367,37 @@ const SubscriptionForm = ({ on_created }) => {
     return null
   }
 
-  const submit = async () => {
-    const current_problem = form_problem()
-    set_problem(current_problem)
-    if (current_problem) return
-    set_is_submitting(true)
-    const destinations = []
-    if (use_email)
-      destinations.push({ delivery_channel: 'email', email_cadence })
-    if (use_webhook) {
-      destinations.push({
-        delivery_channel: 'webhook',
-        webhook_url: webhook_url.trim()
-      })
-    }
-    try {
-      const created = await create_subscription({
-        ...to_api_filters(filters),
-        contact_email_address: contact_email_address.trim(),
-        destinations,
-        turnstile_token
-      })
-      on_created({
-        ...created,
-        filters,
-        contact_email_address: contact_email_address.trim()
-      })
-    } catch (error) {
-      set_problem(error.message)
-      set_turnstile_reset_key((key) => key + 1)
-    } finally {
-      set_is_submitting(false)
-    }
-  }
+  const submit = () =>
+    run_one(async () => {
+      const current_problem = form_problem()
+      set_problem(current_problem)
+      if (current_problem) return
+      const destinations = []
+      if (use_email)
+        destinations.push({ delivery_channel: 'email', email_cadence })
+      if (use_webhook) {
+        destinations.push({
+          delivery_channel: 'webhook',
+          webhook_url: webhook_url.trim()
+        })
+      }
+      try {
+        const created = await create_subscription({
+          ...to_api_filters(filters),
+          contact_email_address: contact_email_address.trim(),
+          destinations,
+          turnstile_token
+        })
+        on_created({
+          ...created,
+          filters,
+          contact_email_address: contact_email_address.trim()
+        })
+      } catch (error) {
+        set_problem(error.message)
+        set_turnstile_reset_key((key) => key + 1)
+      }
+    })
 
   return (
     <>

@@ -5,7 +5,10 @@ import TextField from '@mui/material/TextField'
 
 import Seo from '@components/seo'
 import PageNavigation from '@components/page-navigation'
-import { Turnstile } from '@components/network-event-subscription'
+import {
+  Turnstile,
+  use_one_request
+} from '@components/network-event-subscription'
 import {
   are_subscriptions_open,
   recover_manage_links
@@ -19,28 +22,27 @@ export default function NetworkEventSubscriptionsFindPage() {
   const [turnstile_reset_key, set_turnstile_reset_key] = useState(0)
   const [answer, set_answer] = useState(null)
   const [problem, set_problem] = useState(null)
-  const [is_sending, set_is_sending] = useState(false)
+  const [is_sending, run_one] = use_one_request()
 
-  const send = async () => {
-    set_problem(null)
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email_address.trim())) {
-      set_problem('Enter the email address you registered with.')
-      return
-    }
-    set_is_sending(true)
-    try {
-      const response = await recover_manage_links({
-        email_address: email_address.trim(),
-        turnstile_token
-      })
-      set_answer(response.message)
-    } catch (error) {
-      set_problem(error.message)
-    } finally {
-      set_is_sending(false)
-      set_turnstile_reset_key((key) => key + 1)
-    }
-  }
+  const send = () =>
+    run_one(async () => {
+      set_problem(null)
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email_address.trim())) {
+        set_problem('Enter the email address you registered with.')
+        return
+      }
+      try {
+        const response = await recover_manage_links({
+          email_address: email_address.trim(),
+          turnstile_token
+        })
+        set_answer(response.message)
+      } catch (error) {
+        set_problem(error.message)
+      } finally {
+        set_turnstile_reset_key((key) => key + 1)
+      }
+    })
 
   return (
     <>
