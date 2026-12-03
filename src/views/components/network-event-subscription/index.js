@@ -12,9 +12,8 @@ export {
   default as SubscriptionFilters,
   describe_representatives,
   describe_types,
+  ACCOUNT_RE,
   filters_problem,
-  representative_name,
-  short_account,
   to_api_filters,
   with_aliases
 } from './subscription-filters'

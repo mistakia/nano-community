@@ -15,6 +15,7 @@ import {
   EMAIL_CADENCE_LABELS,
   ResendConfirmation,
   SecretValue,
+  ACCOUNT_RE,
   SubscriptionFilters,
   Turnstile,
   WebhookPayloadPreview,
@@ -45,8 +46,6 @@ import {
   SUBSCRIPTION_STATUSES,
   build_manage_url
 } from '#common/network-event-subscriptions.mjs'
-
-const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 
 export const FEED_ATOM_PATH = '/api/network/events-feed.atom'
 export const FEED_JSON_PATH = '/api/network/events-feed.json'
@@ -101,8 +100,11 @@ const CheckInbox = ({ created, contact_email_address, on_address_change }) => {
   const [message, set_message] = useState(null)
   const [turnstile_token, set_turnstile_token] = useState(null)
   const [turnstile_reset_key, set_turnstile_reset_key] = useState(0)
+  const [is_saving, set_is_saving] = useState(false)
 
   const save_address = async () => {
+    if (is_saving) return
+    set_is_saving(true)
     set_message(null)
     try {
       await update_subscription({
@@ -117,6 +119,7 @@ const CheckInbox = ({ created, contact_email_address, on_address_change }) => {
     } catch (error) {
       set_message(error.message)
     } finally {
+      set_is_saving(false)
       set_turnstile_reset_key((key) => key + 1)
     }
   }
@@ -153,7 +156,7 @@ const CheckInbox = ({ created, contact_email_address, on_address_change }) => {
             />
             <Button
               variant='outlined'
-              disabled={!turnstile_token}
+              disabled={is_saving || !turnstile_token}
               onClick={save_address}>
               Save and send
             </Button>
@@ -171,7 +174,11 @@ const CheckInbox = ({ created, contact_email_address, on_address_change }) => {
             </Button>
           </div>
         )}
-        {message && <div className='event-subscription__error'>{message}</div>}
+        {message && (
+          <div className='event-subscription__error' role='alert'>
+            {message}
+          </div>
+        )}
       </div>
     </>
   )
@@ -442,7 +449,7 @@ const SubscriptionForm = ({ on_created }) => {
                   onChange={(event) => set_use_email(event.target.checked)}
                 />
               }
-              label='Email me each alert'
+              label='Email me'
             />
           </div>
           {use_email && (
@@ -521,7 +528,9 @@ const SubscriptionForm = ({ on_created }) => {
         </Button>
       </div>
       {problem && (
-        <div className='event-subscription__notice error'>{problem}</div>
+        <div className='event-subscription__notice error' role='alert'>
+          {problem}
+        </div>
       )}
       <div className='event-subscription__heading'>Other ways to follow</div>
       <div className='event-subscription__helper'>

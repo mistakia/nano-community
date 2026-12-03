@@ -1,9 +1,9 @@
 /* global fetch, IS_DEV */
 
 // Requests for the network event subscription pages. They call fetch
-// directly rather than through the redux store, because management tokens
-// and signing secrets must stay in the page that shows them: the store is
-// long-lived and inspectable, and nothing else reads these values.
+// directly rather than through the redux store, so responses carrying
+// management tokens and signing secrets stay in the page that shows them.
+// The manage page's own token still sits in the router's location state.
 
 import { API_URL } from '@core/constants'
 import {

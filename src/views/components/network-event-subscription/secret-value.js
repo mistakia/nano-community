@@ -5,20 +5,21 @@ import Button from '@mui/material/Button'
 
 // A value shown once, with a copy button.
 export default function SecretValue({ value }) {
-  const [is_copied, set_is_copied] = useState(false)
+  // null until a copy is tried, then 'Copied' or the failure hint.
+  const [copy_state, set_copy_state] = useState(null)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value)
-      set_is_copied(true)
+      set_copy_state('Copied')
     } catch {
-      set_is_copied(false)
+      set_copy_state('Copy failed — select the text')
     }
   }
   return (
     <div className='event-subscription__secret'>
       <code>{value}</code>
       <Button size='small' variant='outlined' onClick={copy}>
-        {is_copied ? 'Copied' : 'Copy'}
+        {copy_state || 'Copy'}
       </Button>
     </div>
   )

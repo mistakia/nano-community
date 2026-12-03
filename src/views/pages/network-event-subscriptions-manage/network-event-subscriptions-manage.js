@@ -39,6 +39,7 @@ import { get_network_event_type } from '#common/network-event-types.mjs'
 import {
   DELIVERY_CHANNELS,
   DESTINATION_STATUSES,
+  EMAIL_HOLD_DOWN_MINUTES,
   EMAIL_CADENCES,
   MAX_WEBHOOK_DESTINATIONS_PER_SUBSCRIPTION,
   SUBSCRIPTION_STATUSES,
@@ -69,8 +70,8 @@ const DESTINATION_STATUS_TEXT = {
 const DELIVERY_STATUS_TEXT = {
   pending: 'Pending',
   delivered: 'Delivered',
-  suppressed_by_hold_down: 'Held back: ended within 15 minutes',
   cancelled_by_pause: 'Dropped while paused',
+  suppressed_by_hold_down: `Held back: ended within ${EMAIL_HOLD_DOWN_MINUTES} minutes`,
   abandoned: 'Gave up after retries'
 }
 
@@ -127,7 +128,9 @@ const ConfirmAddress = ({ confirmation_token }) => {
         </p>
       )}
       {!['working', 'done'].includes(state) && (
-        <div className='event-subscription__notice error'>{state}</div>
+        <div className='event-subscription__notice error' role='alert'>
+          {state}
+        </div>
       )}
     </>
   )
@@ -154,13 +157,13 @@ const Unsubscribe = ({ unsubscribe_token }) => {
       {state === 'done' ? (
         <p className='event-subscription__lede'>
           You will get no more alert emails for this subscription. Any webhook
-          on it keeps running.
+          on it keeps running; with no webhook, the alert is deleted.
         </p>
       ) : (
         <>
           <p className='event-subscription__lede'>
             Stop the alert emails for this subscription? Any webhook on it keeps
-            running.
+            running. If email is its only destination, the alert is deleted.
           </p>
           <Button
             variant='contained'
@@ -170,7 +173,9 @@ const Unsubscribe = ({ unsubscribe_token }) => {
             Unsubscribe
           </Button>
           {!['asking', 'working'].includes(state) && (
-            <div className='event-subscription__notice error'>{state}</div>
+            <div className='event-subscription__notice error' role='alert'>
+              {state}
+            </div>
           )}
         </>
       )}
@@ -182,7 +187,7 @@ Unsubscribe.propTypes = {
   unsubscribe_token: PropTypes.string.isRequired
 }
 
-const LinkProblem = ({ text, confirmation }) => (
+const LinkProblem = ({ text, confirmation, is_dead_link = true }) => (
   <>
     <h1>Your alert</h1>
     {confirmation === 'confirmed' && (
@@ -190,17 +195,22 @@ const LinkProblem = ({ text, confirmation }) => (
         Confirmed. Alerts start with the next matching event.
       </div>
     )}
-    <div className='event-subscription__notice error'>{text}</div>
-    <p className='event-subscription__helper'>
-      Manage links are replaced when you ask for new ones.{' '}
-      <Link to={FIND_PATH}>Email me my manage links</Link>.
-    </p>
+    <div className='event-subscription__notice error' role='alert'>
+      {text}
+    </div>
+    {is_dead_link && (
+      <p className='event-subscription__helper'>
+        Manage links are replaced when you ask for new ones.{' '}
+        <Link to={FIND_PATH}>Email me my manage links</Link>.
+      </p>
+    )}
   </>
 )
 
 LinkProblem.propTypes = {
   text: PropTypes.string.isRequired,
-  confirmation: PropTypes.string
+  confirmation: PropTypes.string,
+  is_dead_link: PropTypes.bool
 }
 
 const Destination = ({ destination, auth, subscription, on_changed }) => {
@@ -209,6 +219,7 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
   const [is_rotating, set_is_rotating] = useState(false)
   const [rotation, set_rotation] = useState(null)
   const [is_removing, set_is_removing] = useState(false)
+  const [is_busy, set_is_busy] = useState(false)
   const is_webhook = destination.delivery_channel === DELIVERY_CHANNELS.webhook
   const ids = {
     ...auth,
@@ -216,30 +227,42 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
       destination.network_event_subscription_destination_id
   }
 
+  // One request at a time, so a double click never sends an action twice.
   const run = async (action) => {
+    if (is_busy) return
+    set_is_busy(true)
     set_problem(null)
     try {
       await action()
-      await on_changed()
     } catch (error) {
       set_problem(error.message)
+    } finally {
+      set_is_busy(false)
     }
   }
 
   const set_status = (destination_status) =>
-    run(() => update_destination({ ...ids, changes: { destination_status } }))
+    run(async () => {
+      await update_destination({ ...ids, changes: { destination_status } })
+      await on_changed()
+    })
 
-  const rotate = async () => {
-    set_problem(null)
-    try {
-      const result = await rotate_destination_secret(ids)
-      set_rotation(result)
+  const rotate = () =>
+    run(async () => {
+      set_rotation(await rotate_destination_secret(ids))
       set_is_rotating(false)
       await on_changed()
-    } catch (error) {
-      set_problem(error.message)
-    }
-  }
+    })
+
+  const remove = () =>
+    run(async () => {
+      const result = await remove_destination(ids)
+      if (result?.is_subscription_deleted) {
+        navigate(DELETED_PATH, { replace: true })
+      } else {
+        await on_changed()
+      }
+    })
 
   const is_last = subscription.destinations.length === 1
   const status = destination.destination_status
@@ -279,13 +302,15 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
             size='small'
             label='Frequency'
             value={destination.email_cadence}
+            disabled={is_busy}
             onChange={(event) =>
-              run(() =>
-                update_destination({
+              run(async () => {
+                await update_destination({
                   ...ids,
                   changes: { email_cadence: event.target.value }
                 })
-              )
+                await on_changed()
+              })
             }>
             {Object.values(EMAIL_CADENCES).map((cadence) => (
               <MenuItem key={cadence} value={cadence}>
@@ -295,21 +320,30 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
           </TextField>
         )}
         {status === DESTINATION_STATUSES.active && (
-          <Button size='small' onClick={() => set_status('paused')}>
+          <Button
+            size='small'
+            disabled={is_busy}
+            onClick={() => set_status('paused')}>
             Pause
           </Button>
         )}
         {status === DESTINATION_STATUSES.paused && (
-          <Button size='small' onClick={() => set_status('active')}>
+          <Button
+            size='small'
+            disabled={is_busy}
+            onClick={() => set_status('active')}>
             Resume
           </Button>
         )}
         {status === DESTINATION_STATUSES.disabled_after_failures && (
-          <Button size='small' onClick={() => set_status('active')}>
+          <Button
+            size='small'
+            disabled={is_busy}
+            onClick={() => set_status('active')}>
             Re-enable
           </Button>
         )}
-        {is_webhook && (
+        {is_webhook && !previous_expires_at && (
           <Button size='small' onClick={() => set_is_rotating(true)}>
             Rotate secret
           </Button>
@@ -330,19 +364,8 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
             <Button
               size='small'
               color='error'
-              onClick={async () => {
-                set_problem(null)
-                try {
-                  const result = await remove_destination(ids)
-                  if (result?.is_subscription_deleted) {
-                    navigate(DELETED_PATH, { replace: true })
-                  } else {
-                    await on_changed()
-                  }
-                } catch (error) {
-                  set_problem(error.message)
-                }
-              }}>
+              disabled={is_busy}
+              onClick={remove}>
               Remove
             </Button>
             <Button size='small' onClick={() => set_is_removing(false)}>
@@ -372,7 +395,11 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
           signed with both until then, so you can deploy the new one without
           missing events.
           <div className='event-subscription__inline'>
-            <Button size='small' variant='contained' onClick={rotate}>
+            <Button
+              size='small'
+              variant='contained'
+              disabled={is_busy}
+              onClick={rotate}>
               Rotate
             </Button>
             <Button size='small' onClick={() => set_is_rotating(false)}>
@@ -396,7 +423,11 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
           {format_time(previous_expires_at)}.
         </div>
       )}
-      {problem && <div className='event-subscription__error'>{problem}</div>}
+      {problem && (
+        <div className='event-subscription__error' role='alert'>
+          {problem}
+        </div>
+      )}
     </div>
   )
 }
@@ -413,6 +444,7 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
   const [is_adding, set_is_adding] = useState(false)
   const [created_secret, set_created_secret] = useState(null)
   const [problem, set_problem] = useState(null)
+  const [is_busy, set_is_busy] = useState(false)
   const webhook_count = subscription.destinations.filter(
     (destination) => destination.delivery_channel === DELIVERY_CHANNELS.webhook
   ).length
@@ -420,7 +452,11 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
     (destination) => destination.delivery_channel === DELIVERY_CHANNELS.email
   )
 
+  // A second click while a webhook is being added would create a second
+  // webhook whose secret is never shown, so one request runs at a time.
   const add = async (destination) => {
+    if (is_busy) return
+    set_is_busy(true)
     set_problem(null)
     try {
       const result = await add_destination({ ...auth, destination })
@@ -432,6 +468,8 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
       await on_changed()
     } catch (error) {
       set_problem(error.message)
+    } finally {
+      set_is_busy(false)
     }
   }
 
@@ -456,6 +494,7 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
           />
           <Button
             variant='outlined'
+            disabled={is_busy}
             onClick={() =>
               add({
                 delivery_channel: DELIVERY_CHANNELS.webhook,
@@ -476,6 +515,7 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
           {!has_email && subscription.contact_email_address && (
             <Button
               size='small'
+              disabled={is_busy}
               onClick={() =>
                 add({
                   delivery_channel: DELIVERY_CHANNELS.email,
@@ -491,7 +531,11 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
           </span>
         </div>
       )}
-      {problem && <div className='event-subscription__error'>{problem}</div>}
+      {problem && (
+        <div className='event-subscription__error' role='alert'>
+          {problem}
+        </div>
+      )}
     </div>
   )
 }
@@ -510,6 +554,10 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
   const [turnstile_token, set_turnstile_token] = useState(null)
   const [turnstile_reset_key, set_turnstile_reset_key] = useState(0)
   const [problem, set_problem] = useState(null)
+  const [is_saving, set_is_saving] = useState(false)
+  const is_pending =
+    subscription.subscription_status ===
+    SUBSCRIPTION_STATUSES.pending_confirmation
   const saved_filters = {
     is_all_representatives: subscription.representative_accounts === null,
     representatives,
@@ -518,6 +566,8 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
   }
 
   const save = async (changes, after) => {
+    if (is_saving) return
+    set_is_saving(true)
     set_problem(null)
     try {
       await update_subscription({ ...auth, changes })
@@ -525,6 +575,8 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
       await on_changed()
     } catch (error) {
       set_problem(error.message)
+    } finally {
+      set_is_saving(false)
     }
   }
 
@@ -545,7 +597,7 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
             <Button
               variant='contained'
               disableElevation
-              disabled={Boolean(filters_problem(filters))}
+              disabled={is_saving || Boolean(filters_problem(filters))}
               onClick={() =>
                 save(to_api_filters(filters), () =>
                   set_is_editing_filters(false)
@@ -611,7 +663,7 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
           />
           <Button
             variant='outlined'
-            disabled={!turnstile_token}
+            disabled={is_saving || !turnstile_token}
             onClick={async () => {
               await save(
                 {
@@ -630,12 +682,17 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
             reset_key={turnstile_reset_key}
           />
           <div className='event-subscription__helper'>
-            We send a confirmation link to the new address. Alerts keep going to
-            the current one until you click it.
+            {is_pending
+              ? 'We send a new confirmation link to this address, replacing the old one.'
+              : 'We send a confirmation link to the new address. Alerts keep going to the current one until you click it.'}
           </div>
         </div>
       )}
-      {problem && <div className='event-subscription__error'>{problem}</div>}
+      {problem && (
+        <div className='event-subscription__error' role='alert'>
+          {problem}
+        </div>
+      )}
     </div>
   )
 }
@@ -737,6 +794,7 @@ const ManageSubscription = ({ fragment }) => {
   )
   const [is_asking_delete, set_is_asking_delete] = useState(false)
   const [problem, set_problem] = useState(null)
+  const [is_busy, set_is_busy] = useState(false)
   const has_started = useRef(false)
 
   const load = async () => {
@@ -746,12 +804,15 @@ const ManageSubscription = ({ fragment }) => {
         await with_aliases(result.representative_accounts || [])
       )
       set_subscription(result)
+      set_load_problem(null)
     } catch (error) {
-      set_load_problem(
-        error.status === 404
-          ? 'This manage link no longer works. The alert was deleted, or newer links replaced it.'
-          : `The alert could not be loaded: ${error.message}`
-      )
+      set_load_problem({
+        text:
+          error.status === 404
+            ? 'This manage link no longer works. The alert was deleted, or newer links replaced it.'
+            : `The alert could not be loaded: ${error.message}`,
+        is_dead_link: error.status === 404
+      })
     }
   }
 
@@ -778,12 +839,16 @@ const ManageSubscription = ({ fragment }) => {
   }, [])
 
   const run = async (action) => {
+    if (is_busy) return
+    set_is_busy(true)
     set_problem(null)
     try {
       await action()
       await load()
     } catch (error) {
       set_problem(error.message)
+    } finally {
+      set_is_busy(false)
     }
   }
 
@@ -804,18 +869,22 @@ const ManageSubscription = ({ fragment }) => {
       })
     )
 
-  const remove = async () => {
-    set_problem(null)
-    try {
+  const remove = () =>
+    run(async () => {
       await delete_subscription(auth)
       navigate(DELETED_PATH, { replace: true })
-    } catch (error) {
-      set_problem(error.message)
-    }
-  }
+    })
 
-  if (load_problem) {
-    return <LinkProblem text={load_problem} confirmation={confirmation} />
+  // A failed reload keeps the page; only a page that never loaded, or a link
+  // that stopped working, is replaced by the problem.
+  if (load_problem && (!subscription || load_problem.is_dead_link)) {
+    return (
+      <LinkProblem
+        text={load_problem.text}
+        confirmation={confirmation}
+        is_dead_link={load_problem.is_dead_link}
+      />
+    )
   }
   if (!subscription) {
     return (
@@ -851,12 +920,15 @@ const ManageSubscription = ({ fragment }) => {
         <h1>Your alert</h1>
         <div className='event-subscription__inline'>
           {status === SUBSCRIPTION_STATUSES.active && (
-            <Button variant='outlined' onClick={() => pause()}>
+            <Button
+              variant='outlined'
+              disabled={is_busy}
+              onClick={() => pause()}>
               Pause
             </Button>
           )}
           {status === SUBSCRIPTION_STATUSES.paused && (
-            <Button variant='outlined' onClick={resume}>
+            <Button variant='outlined' disabled={is_busy} onClick={resume}>
               Resume
             </Button>
           )}
@@ -929,6 +1001,7 @@ const ManageSubscription = ({ fragment }) => {
               size='small'
               variant='contained'
               disableElevation
+              disabled={is_busy}
               onClick={() => pause(TIMED_PAUSE_HOURS)}>
               Pause for {TIMED_PAUSE_HOURS} h
             </Button>
@@ -942,7 +1015,11 @@ const ManageSubscription = ({ fragment }) => {
         <div className='event-subscription__notice error'>
           Delete this alert and every destination on it? This cannot be undone.
           <div className='event-subscription__inline'>
-            <Button size='small' color='error' onClick={remove}>
+            <Button
+              size='small'
+              color='error'
+              disabled={is_busy}
+              onClick={remove}>
               Delete
             </Button>
             <Button size='small' onClick={() => set_is_asking_delete(false)}>
@@ -951,8 +1028,18 @@ const ManageSubscription = ({ fragment }) => {
           </div>
         </div>
       )}
+      {load_problem && (
+        <div className='event-subscription__notice error' role='alert'>
+          {load_problem.text}{' '}
+          <Button size='small' onClick={load}>
+            Retry
+          </Button>
+        </div>
+      )}
       {problem && (
-        <div className='event-subscription__notice error'>{problem}</div>
+        <div className='event-subscription__notice error' role='alert'>
+          {problem}
+        </div>
       )}
       <div className='event-subscription__heading'>Destinations</div>
       <div className='event-subscription__panel'>

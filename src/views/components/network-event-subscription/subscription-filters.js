@@ -21,7 +21,7 @@ import {
   resolve_account_aliases
 } from '@core/network-event-subscriptions'
 
-const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
+export const ACCOUNT_RE = /^nano_[13][13456789abcdefghijkmnopqrstuwxyz]{59}$/
 const ESTIMATE_DELAY_MS = 400
 
 export const short_account = (account) =>

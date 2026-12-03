@@ -74,7 +74,7 @@ export default function Turnstile({ on_token, reset_key }) {
     <div className='event-subscription__turnstile'>
       <div ref={container_ref} />
       {load_error && (
-        <div className='event-subscription__error'>
+        <div className='event-subscription__error' role='alert'>
           The human check could not load. Reload the page to try again.
         </div>
       )}

@@ -92,7 +92,9 @@ export default function NetworkEventSubscriptionsFindPage() {
             </div>
           )}
           {problem && (
-            <div className='event-subscription__error'>{problem}</div>
+            <div className='event-subscription__error' role='alert'>
+              {problem}
+            </div>
           )}
         </div>
       </div>
