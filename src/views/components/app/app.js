@@ -7,6 +7,7 @@ import Notification from '@components/notification'
 import Menu from '@components/menu'
 
 import '@styles/normalize.css'
+import '@styles/theme.styl'
 import '@styles/typography.styl'
 import '@styles/doc.styl'
 import '@styles/header.styl'

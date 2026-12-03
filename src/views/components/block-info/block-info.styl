@@ -1,5 +1,5 @@
 .block__info
-  background white
+  background $paper
   padding 4px
   border-radius 6px
   width 100%
@@ -14,8 +14,8 @@
   font-family 'IBM Plex Mono', monospace
 
   &.confirmed
-    background #e6ffe6
-    color #389e0d
+    background $positive_tint
+    color $positive
 
   .MuiSvgIcon-root
     margin-right 8px
@@ -25,7 +25,7 @@
     animation spin 4s linear infinite
 
 .block__type
-  background white
+  background $paper
   padding 8px
   border-radius 4px
   font-size 14px
@@ -33,22 +33,22 @@
   font-family 'IBM Plex Mono', monospace
 
   &.send
-    color #e04576
-    border-color #ffa2bf
-    background #fff0f2
+    color $block_send
+    border-color $block_send_rule
+    background $block_send_tint
 
   &.receive
   &.open
-    background #e6ffe6
-    color #389e0d
+    background $positive_tint
+    color $positive
 
   &.change
-    background #f9f0ff
-    color #531dab
+    background $block_change_tint
+    color $block_change
 
   &.epoch
-    background #fafafa
-    border 1px solid #d9d9d9
+    background $paper_subtle
+    border 1px solid $rule
 
 @keyframes spin
   0%

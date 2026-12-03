@@ -7,7 +7,7 @@
 
 .representative__uptime-bar
   display flex
-  border-top 1px solid $borderColor
+  border-top 1px solid $rule
   padding 16px 8px 2px
   flex 1
   align-items center
@@ -26,13 +26,13 @@
 .representative__uptime-metric-header
   font-size 12px
   font-weight 800
-  color rgba(0,0,0,0.8)
+  color fade($contrast_pole, 80)
 
 .representative__uptime-metric-body
   font-size 22px
   &.online
-    color #3bd671
+    color $status_online
   &.offline
-    color #ee6666
+    color $status_offline
   &.warning
-    color #ffac33
+    color $status_degraded

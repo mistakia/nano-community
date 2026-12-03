@@ -1,6 +1,6 @@
 import React from 'react'
 import PropTypes from 'prop-types'
-import ReactEChartsCore from 'echarts-for-react/lib/core'
+import ReactEChartsCore from '@components/themed-chart'
 import * as echarts from 'echarts/core'
 import { LineChart, BarChart } from 'echarts/charts'
 import {

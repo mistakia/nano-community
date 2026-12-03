@@ -1,20 +1,20 @@
 .representatives__alerts.MuiTableContainer-root
   width auto
   .MuiTableRow-root
-    background white
+    background $paper
   .MuiTableBody-root .MuiTableRow-root:hover
-    background #fafafa
+    background $paper_subtle
 
 .rep__alerts-guide
   padding 16px
   font-family 'Inter', sans-serif
   font-size 14px
   line-height 1.5
-  color #666
-  border-top 1px solid rgba(224, 224, 224, 1)
+  color $ink_muted
+  border-top 1px solid $rule_faint
 
   a
-    color #1976d2
+    color $selection
     white-space nowrap
 
 .rep__alert
@@ -25,20 +25,20 @@
     font-family 'IBM Plex Mono', monospace !important
 
   &.overweight
-    background #E5F0F9
+    background $info_tint
 
   &.low.uptime
   &.behind
-    background darken(#FEF8EA, 10%)
+    background $caution_tint
 
   &.offline
-    background lighten(#FFEFE2, 20%)
-    color #bf4f4f
-    border 1px solid #bf4f4f
+    background $negative_tint
+    color $negative
+    border 1px solid $negative
 
 .rep__alert-metric
   font-family 'IBM Plex Mono', monospace !important
 
   &.offline
     font-weight 600
-    color #bf4f4f
+    color $negative

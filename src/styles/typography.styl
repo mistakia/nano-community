@@ -1,6 +1,6 @@
 body
   font-family monospace
-  background $backgroundColor
+  background $ground
 
 .MuiTableCell-head
   font-family 'IBM Plex Mono', monospace !important
@@ -8,30 +8,30 @@ body
 
 .MuiTable-root
   a
-    color $nanoSoftBlue
+    color $accent
     overflow hidden
     text-overflow ellipsis
     &:hover
       text-decoration underline
-      text-decoration-color $nanoSoftBlue
+      text-decoration-color $accent
       text-decoration-thickness 2px
       text-underline-offset 2px
 
 .echarts-tooltip
-  background white !important
+  background $paper !important
   box-shadow none !important
 
 .MuiSvgIcon-root.green
-  fill #3bd671
+  fill $status_online
   font-size 16px
 
 .table__expand
   cursor pointer
   .MuiTableCell-root
-    color $nanoSoftBlue
+    color $accent
   &:hover .MuiTableCell-root
     text-decoration underline
-    text-decoration-color $nanoSoftBlue
+    text-decoration-color $accent
     text-decoration-thickness 2px
     text-underline-offset 2px
 
@@ -41,17 +41,17 @@ body
   justify-content space-between
   align-items center
   padding 8px 16px
-  border-bottom 1px solid rgba(0,0,0,0.08)
+  border-bottom 1px solid fade($contrast_pole, 8)
   font-family 'IBM Plex Mono', monospace
   font-size 12px
 
   a
-    color $nanoSoftBlue
+    color $accent
     overflow hidden
     text-overflow ellipsis
     &:hover
       text-decoration underline
-      text-decoration-color $nanoSoftBlue
+      text-decoration-color $accent
       text-decoration-thickness 2px
       text-underline-offset 2px
 
@@ -63,7 +63,7 @@ body
   font-size 14px
   line-height 110%
   font-weight 400
-  color #8191b5
+  color $section_label
   margin-bottom 16px
 
 .section__copy.MuiButtonBase-root
@@ -84,7 +84,7 @@ body
   span
     display inline-block
     position relative
-    background $backgroundColor
+    background $ground
     padding 3px 8px 2px 0px
 
 .search__input
@@ -94,6 +94,8 @@ body
   font-size 14px
   flex 1
   border 0
+  background transparent
+  color inherit
   font-family 'IBM Plex Mono'
 
 .search__input-clear
@@ -102,4 +104,4 @@ body
   padding 0 4px
   margin-right 8px
   &:hover .MuiSvgIcon-root
-    fill red
+    fill $error

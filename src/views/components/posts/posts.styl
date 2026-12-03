@@ -2,7 +2,7 @@
   margin-bottom 16px
 
 .posts__body
-  background white
+  background $paper
   border-radius 4px
   overflow hidden
   margin 0 8px 32px
@@ -13,7 +13,7 @@
     font-family 'IBM Plex Mono', monospace
     letter-spacing 0.5em
     text-transform uppercase
-    color rgba(0,0,0,0.3)
+    color fade($contrast_pole, 30)
     content: 'none'
     margin 0 auto
     top 36px
@@ -25,11 +25,11 @@
   .posts__container
     border-radius 16px
     padding 0 16px
-    background lighten($backgroundColor, 30%)
-    border 1px solid lighten($borderColor, 50%)
+    background soften($ground, 30)
+    border 1px solid soften($rule, 50)
 
   .posts__body
-    box-shadow 0px 3px 1px -2px rgba(0, 0, 0, 20%), 0px 2px 2px 0px rgba(0, 0, 0, 14%), 0px 1px 5px 0px rgba(0, 0, 0, 12%)
+    box-shadow $raised_shadow
 
 @media (max-width 749px)
   .posts__container

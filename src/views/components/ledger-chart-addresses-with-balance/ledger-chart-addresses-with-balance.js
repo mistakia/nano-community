@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo } from 'react'
 import PropTypes from 'prop-types'
 import Button from '@mui/material/Button'
-import ReactEChartsCore from 'echarts-for-react/lib/core'
+import ReactEChartsCore, {
+  CHART_COLORS,
+  use_chart_scheme
+} from '@components/themed-chart'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import { TooltipComponent, GridComponent } from 'echarts/components'
@@ -25,6 +28,7 @@ export default function LedgerChartAddressesWithBalance({
   range,
   is_range_and_above
 }) {
+  const chart_scheme = use_chart_scheme()
   const labels = is_range_and_above
     ? base_range_and_above_labels
     : base_range_labels
@@ -189,7 +193,7 @@ export default function LedgerChartAddressesWithBalance({
         showSymbol: false,
         lineStyle: {
           width: 2,
-          color: '#333333'
+          color: CHART_COLORS[chart_scheme].ink_strong
         }
       }
     ]

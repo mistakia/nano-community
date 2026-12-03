@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
+import { useColorScheme } from '@mui/material/styles'
 
 import SearchBar from '@components/search-bar'
 
@@ -22,6 +23,36 @@ function CloseIcon() {
     <svg viewBox='0 0 24 24' aria-hidden='true' className='menu__trigger-icon'>
       <path d='M6 6l12 12M18 6L6 18' />
     </svg>
+  )
+}
+
+const THEME_MODES = [
+  { mode: 'system', label: 'System' },
+  { mode: 'light', label: 'Light' },
+  { mode: 'dark', label: 'Dark' }
+]
+
+// The colour theme: the system setting, or a fixed light or dark. Material-UI
+// stores the choice and writes data-theme on <html> (src/views/theme.js).
+function ThemeChoice() {
+  const { mode, setMode } = useColorScheme()
+  if (!mode) {
+    return null
+  }
+
+  return (
+    <div className='menu__theme' role='group' aria-label='Colour theme'>
+      {THEME_MODES.map((item) => (
+        <button
+          key={item.mode}
+          type='button'
+          className='menu__theme-option'
+          aria-pressed={mode === item.mode}
+          onClick={() => setMode(item.mode)}>
+          {item.label}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -224,6 +255,7 @@ export default function Menu() {
                 NANO
               </NavLink>
               <SearchBar />
+              <ThemeChoice />
             </div>
             <MenuSections />
           </div>

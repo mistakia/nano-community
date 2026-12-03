@@ -1,15 +1,162 @@
-$backgroundColor = #F0F0F0
-$textColor = #444444
+// THE PALETTE. Every colour the site paints is declared here. Webpack imports
+// this file into every stylesheet, and STYLE.md § Colour describes the roles.
+//
+// A THEMED colour is a ROLE: `role(name, light, dark)` records both values and
+// returns `var(--name)`, so a stylesheet writes `$ink` and `data-theme` on
+// <html> picks the theme at runtime. `theme.styl` publishes both blocks of
+// custom properties once. A role with no dark value carries its light value
+// in both.
+//
+// A role is a runtime value, so stylus colour functions cannot run on it.
+// `lighten($ink, 30%)` on a role is a build error. Derive with the helpers
+// below instead, which emit runtime CSS and follow the theme:
+//
+//   soften(role, amount)      toward the paper, as lighten() does in light
+//   strengthen(role, amount)  toward the contrast pole, as darken() does in light
+//   fade(role, opacity)       the role at that opacity, as rgba() on a literal
+//
+// FIXED colours are data identities, the same in both themes: brand marks and
+// chart series. They stay compile-time values at the bottom of this file, and
+// stylus functions may run on them.
 
-$borderColor = #D0D0D0
+$palette_light = {}
+$palette_dark = {}
 
-$nanoSoftBlue = #4A90E2
-$nanoDarkBlue = #000034
-$nanoBlueGrey = #676686
-$nanoLightBlue = #F4FAFF
+role(name, light, dark = null)
+  $palette_light[name] = light
+  $palette_dark[name] = dark == null ? light : dark
+  unquote('var(--' + name + ')')
 
-$hoverShadow = $borderColor
+soften(color, amount)
+  unquote('color-mix(in srgb, ' + color + ' ' + (100 - amount) + '%, var(--paper))')
 
-// Outlined controls and their raised hover, as the Material-UI theme draws them
-$controlBorder = rgba(0, 0, 0, 0.23)
-$offsetShadow = #D0D0D0 4px 4px 0px 0px
+strengthen(color, amount)
+  unquote('color-mix(in srgb, ' + color + ' ' + (100 - amount) + '%, var(--contrast-pole))')
+
+fade(color, opacity)
+  unquote('color-mix(in srgb, ' + color + ' ' + opacity + '%, transparent)')
+
+// Emits one theme's custom properties. Called by theme.styl only.
+palette_properties(palette)
+  for name, value in palette
+    {'--' + name} value
+
+// THE GROUNDS. The ground is the page. The paper is what panels, tables and
+// controls are cut from. A subtle surface sits between them: a hovered row, a
+// code block, a quiet well. In the dark theme they step by lightness, with no
+// borders added, per the instrument guideline.
+$ground = role('ground', #f0f0f0, #161616)
+$paper = role('paper', #ffffff, #1f1f1f)
+$paper_subtle = role('paper-subtle', #fafafa, #1b1b1b)
+// The fill of a well or a sunken track, such as the ledger tree's guide line.
+$control_fill = role('control-fill', #e5eaf2, #2a2d33)
+// The extreme every black wash is cut from. Black text washes and hairlines
+// written as `fade($contrast_pole, n)` invert with it.
+$contrast_pole = role('contrast-pole', #000000, #ffffff)
+// White ink on a coloured fill, and the scrim behind a dialog, do not invert.
+$on_fill = role('on-fill', #ffffff)
+$scrim = role('scrim', #000000)
+
+// THE INKS. Body ink, the strong ink of headings and figures, and the muted
+// and faint levels for labels, hints and timestamps.
+$ink = role('ink', #444444, #c8c8c8)
+// Body ink: text with no colour of its own. The browser default black in light.
+$body_ink = role('body-ink', #000000, #e0e0e0)
+$ink_strong = role('ink-strong', #1c2025, #ececec)
+$ink_muted = role('ink-muted', #666666, #9a9a9a)
+$ink_faint = role('ink-faint', #9a9a9a, #6e6e6e)
+// The brand's dark navy, used for the network-event pages' ink.
+$brand_ink = role('brand-ink', #000034, #dcdcf0)
+// Ink on a brand-navy fill, such as a contained button.
+$on_brand = role('on-brand', #ffffff, #161616)
+// The blue-grey of section labels and secondary meta.
+$brand_muted = role('brand-muted', #676686, #9a99b8)
+$section_label = role('section-label', #8191b5, #8d9bbd)
+
+// THE RULES. The rule edges controls and frames. The faint rule divides rows.
+$rule = role('rule', #d0d0d0, #3a3a3a)
+$rule_faint = role('rule-faint', #e4e4e4, #2a2a2a)
+// Outlined controls, as the Material-UI theme draws them.
+$control_border = role('control-border', rgba(0, 0, 0, 0.23), rgba(255, 255, 255, 0.23))
+
+// THE ACCENT. The brand blue marks hover, focus, selection and links, and
+// nothing decorative. Selection is Material-UI's primary blue, used where a
+// control is chosen or a link sits in a Material-UI table.
+$accent = role('accent', #4a90e2, #5a9ce8)
+$accent_tint = role('accent-tint', #f4faff, #18222e)
+$selection = role('selection', #1976d2, #5ea4f0)
+
+// THE DEPTH. The hard offset shadow marks a hovered or pressed control. Its
+// grey is lifted in the dark theme so it stays visible on the ground. The card
+// shadow is the light theme's Material elevation, and the dark theme drops it
+// because its surfaces already step by lightness.
+$offset_shadow_color = role('offset-shadow', #d0d0d0, #454545)
+$offset_shadow = $offset_shadow_color 4px 4px 0px 0px
+$card_shadow = role('card-shadow', unquote('0px 2px 1px -1px rgba(0,0,0,0.2), 0px 1px 1px 0px rgba(0,0,0,0.14), 0px 1px 3px 0px rgba(0,0,0,0.12)'), none)
+$raised_shadow = role('raised-shadow', unquote('0px 3px 1px -2px rgba(0,0,0,0.2), 0px 2px 2px 0px rgba(0,0,0,0.14), 0px 1px 5px 0px rgba(0,0,0,0.12)'), none)
+// The search field's focus ring, and a blurred shadow reserved for overlays.
+$focus_shadow = role('focus-shadow', unquote('0 1px 6px rgba(32,33,36,0.28)'), unquote('0 0 0 1px #5a5a5a'))
+
+// THE MENU TRIGGER. A solid pill on the ground: black in light, near-white in
+// dark, so it reads as the one control that is always there.
+$trigger_fill = role('trigger-fill', #000000, #e8e8e8)
+$trigger_fill_hover = role('trigger-fill-hover', #404040, #bdbdbd)
+$trigger_ink = role('trigger-ink', #ffffff, #161616)
+
+// THE DATA HUES. They carry meaning only and are separate from the accent.
+// Positive is a gain, a confirmed block or a receive. Negative is a loss, an
+// offline representative or a critical event. Caution is a warning.
+$positive = role('positive', #389e0d, #73c64a)
+$positive_tint = role('positive-tint', #e6ffe6, #1b2e1b)
+$negative = role('negative', #bf4f4f, #e07a7a)
+$negative_tint = role('negative-tint', lighten(#ffefe2, 20%), #3a2220)
+$caution_tint = role('caution-tint', darken(#fef8ea, 10%), #3a3220)
+$info_tint = role('info-tint', #e5f0f9, #1e2a36)
+$error = role('error', #b00020, #f07070)
+// A status figure: online, offline and a degraded state, on the uptime views.
+$status_online = role('status-online', #3bd671, #3bd671)
+$status_offline = role('status-offline', #ee6666, #ee6666)
+$status_degraded = role('status-degraded', #ffac33, #ffac33)
+// Network-event subscription states: delivering, held, stopped.
+$status_ok = role('status-ok', #3bb273, #4cc485)
+$status_hold = role('status-hold', #d9a400, #e0b43a)
+// Block types: a send, and a representative change.
+$block_send = role('block-send', #e04576, #f07aa0)
+$block_send_rule = role('block-send-rule', #ffa2bf, #6b2f43)
+$block_send_tint = role('block-send-tint', #fff0f2, #331e25)
+$block_change = role('block-change', #531dab, #b48cf0)
+$block_change_tint = role('block-change-tint', #f9f0ff, #2a2036)
+// The ledger tree's selected line and its selected chart label.
+$ledger_selected = role('ledger-selected', hsl(210, 100%, 60%), hsl(210, 90%, 65%))
+$ledger_selected_ink = role('ledger-selected-ink', hsl(210, 100%, 42%), hsl(210, 90%, 72%))
+$ledger_selected_tint = role('ledger-selected-tint', hsl(210, 100%, 96%), hsl(210, 40%, 18%))
+// The homepage's warm highlight band, the one filled shape on the page.
+$highlights_ground = role('highlights-ground', #efe8dd, #24211c)
+$highlights_ink = role('highlights-ink', #2a2520, #e8e2d8)
+// The live page's confirmation heat: low end and high end.
+$heat_low = role('heat-low', #fda291, #724941)
+$heat_high = role('heat-high', #2ea3dd, #195a7a)
+
+// TASK BOARD. Stage and priority are coloured text, so each gets a dark value
+// light enough to read on the dark ground.
+$stage_colors = {
+  in_progress: role('stage-in-progress', #1976d2, #5ea4f0),
+  needs_taker: role('stage-needs-taker', #e65100, #ff8a3d),
+  blocked: role('stage-blocked', #d32f2f, #f06a6a),
+  triage: role('stage-triage', #7b1fa2, #c17ddf),
+  draft: role('stage-draft', #78828c, #8f99a3),
+  resolved: role('stage-resolved', #2e7d32, #66bb6a),
+  closed: role('stage-closed', #616161, #8a8a8a)
+}
+$priority_colors = {
+  critical: role('priority-critical', #c62828, #f06a6a),
+  high: role('priority-high', #e65100, #ff8a3d),
+  medium: role('priority-medium', #a67c00, #d6a832),
+  low: role('priority-low', #558b2f, #8bc34a)
+}
+$task_tertiary = role('task-tertiary', #8a8a9a, #7d7d8c)
+
+// FIXED. Brand marks and the live dot keep their identity in both themes.
+$live_dot = #4caf6a
+$reddit_brand = #ff5700
+$discord_brand = #5865f2

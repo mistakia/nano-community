@@ -1,7 +1,7 @@
 .github__container
   flex 1 0 300px
   padding 0 16px
-  background white
+  background $paper
   border-radius 8px
   margin 8px 8px 0
 
@@ -22,20 +22,20 @@
   font-size 11px
   display flex
   a
-    color $nanoSoftBlue
+    color $accent
     &:hover
       text-decoration underline
-      text-decoration-color $nanoSoftBlue
+      text-decoration-color $accent
       text-decoration-thickness 2px
       text-underline-offset 2px
   &:not(:last-child)
-    border-bottom 1px solid $borderColor
+    border-bottom 1px solid $rule
 
 .github__event-time
   margin-left 4px
   padding-left 4px
-  border-left 1px solid $borderColor
-  color rgba(0,0,0,0.4)
+  border-left 1px solid $rule
+  color fade($contrast_pole, 40)
   flex 0 0 auto
   min-width 24px
   text-align right
@@ -50,4 +50,4 @@
   margin-right 5px
 
 .github__event-action
-  color rgba(0,0,0,0.5)
+  color fade($contrast_pole, 50)

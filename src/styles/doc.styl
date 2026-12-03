@@ -47,21 +47,21 @@
 .doc__content
   a:not(.post__title)
     text-decoration underline
-    text-decoration-color $nanoSoftBlue
+    text-decoration-color $accent
     text-decoration-thickness 2px
     text-underline-offset 2px
     &:hover
-      color $nanoSoftBlue
+      color $accent
 
 .doc__content-author
 .doc__content-contributors
 .doc__content table
   a
-    color $nanoSoftBlue
+    color $accent
     text-decoration none !important
     &:hover
       text-decoration underline !important
-      text-decoration-color $nanoSoftBlue
+      text-decoration-color $accent
       text-decoration-thickness 2px
       text-underline-offset 2px
 
@@ -76,13 +76,13 @@
   display inline-flex
   align-items center
   justify-content center
-  border 1px solid $borderColor
+  border 1px solid $rule
   .MuiSvgIcon-root
     width 20px
     height 20px
 
   &:hover .MuiSvgIcon-root
-    fill $nanoSoftBlue
+    fill $accent
 
 @media (max-width 750px)
   .doc__content-author
@@ -103,18 +103,18 @@
     position relative
     &:hover .doc__header-link
       opacity 1
-      background #F6F6F6
+      background $paper_subtle
 
 .code-tabs
-  background white
+  background $paper
   border-radius 4px
-  box-shadow 0px 2px 1px -1px rgba(0,0,0,0.2), 0px 1px 1px 0px rgba(0, 0, 0, 0.14), 0px 1px 3px 0px rgba(0, 0, 0, 0.12)
+  box-shadow $card_shadow
   pre
   input
     display none
 
   input:checked + pre
-    background #fcfcfc
+    background $paper_subtle
     display block
     margin-bottom 0
     border 0
@@ -122,9 +122,9 @@
       display block
 
   label
-    color rgba(0,0,0,0.5)
+    color fade($contrast_pole, 50)
   input:checked + label
-    color rgba(0,0,0,0.9)
+    color fade($contrast_pole, 90)
     font-weight 700
 
   ul
@@ -133,7 +133,7 @@
     white-space nowrap
     overflow auto
     user-select none
-    border-bottom 1px solid $borderColor
+    border-bottom 1px solid $rule
   li
     list-style none
     display inline-block
@@ -149,7 +149,7 @@
     content ""
     height 12px
     width 1px
-    background rgba(191, 191, 191, 1)
+    background $rule
     position absolute
     top 50%
     transform translate(-50%, -50%)

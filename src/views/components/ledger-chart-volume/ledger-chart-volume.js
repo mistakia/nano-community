@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react'
 import PropTypes from 'prop-types'
 import BigNumber from 'bignumber.js'
-import ReactEChartsCore from 'echarts-for-react/lib/core'
+import ReactEChartsCore from '@components/themed-chart'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import {

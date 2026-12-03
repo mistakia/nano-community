@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo } from 'react'
 import ImmutablePropTypes from 'react-immutable-proptypes'
 import PropTypes from 'prop-types'
-import ReactEChartsCore from 'echarts-for-react/lib/core'
+import ReactEChartsCore from '@components/themed-chart'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import {

@@ -1,10 +1,9 @@
-$ink = #000034
-$muted = #6b6b6b
-$faint = #ebebeb
-$link = #4A90E2
-$ok = #3bb273
-$hold = #d9a400
-$stop = #bf4f4f
+$muted = $ink_muted
+$faint = $rule_faint
+$link = $accent
+$ok = $status_ok
+$hold = $status_hold
+$stop = $negative
 
 .event-subscription
   max-width 680px
@@ -38,17 +37,17 @@ $stop = #bf4f4f
     font-size 14px
 
   .MuiOutlinedInput-root
-    background white
+    background $paper
 
   .MuiOutlinedInput-notchedOutline
-    border-color #d6d6d6
+    border-color $rule
 
   .MuiCheckbox-root
     padding 6px
-    color #9a9a9a
+    color $ink_faint
 
     &.Mui-checked
-      color $ink
+      color $brand_ink
 
   .MuiButton-root
     min-width 0
@@ -69,13 +68,13 @@ $stop = #bf4f4f
       border-color transparent
       box-shadow none
       background transparent
-      color $ink
+      color $brand_ink
       text-decoration underline
       text-underline-offset 3px
 
     &.Mui-disabled
       border-color transparent
-      color #aaa
+      color $ink_faint
 
   .MuiButton-textError
     color $stop
@@ -86,50 +85,50 @@ $stop = #bf4f4f
 
   .MuiButton-outlined
     padding 4px 14px
-    border-color #cfcfcf
-    background white
+    border-color $rule
+    background $paper
 
   .MuiButton-contained
     padding 7px 20px
-    border 1px solid $ink
-    background $ink
-    color white
+    border 1px solid $brand_ink
+    background $brand_ink
+    color $on_brand
 
     &:hover
     &.Mui-focusVisible
-      border-color $ink
-      background $ink
-      color white
-      box-shadow #D0D0D0 4px 4px 0px 0px
+      border-color $brand_ink
+      background $brand_ink
+      color $on_brand
+      box-shadow $offset_shadow
 
     &.Mui-disabled
-      border-color #d6d6d6
-      background #e4e4e4
-      color #999
+      border-color $rule
+      background $rule_faint
+      color $ink_faint
 
   .MuiToggleButtonGroup-root
-    background white
+    background $paper
 
   .MuiToggleButton-root
     padding 5px 14px
     white-space nowrap
-    border-color #d6d6d6
+    border-color $rule
     text-transform none
     font-size 13px
     color $muted
 
     &.Mui-selected
-      background $ink
-      color white
+      background $brand_ink
+      color $on_brand
 
       &:hover
-        background $ink
+        background $brand_ink
 
   .MuiChip-root
     height 26px
     font-size 12px
-    background white
-    border 1px solid #d6d6d6
+    background $paper
+    border 1px solid $rule
 
 // Prose links carry a quiet underline so they read as links in grey text.
 .event-subscription__lede
@@ -147,11 +146,11 @@ $stop = #bf4f4f
   a
     color inherit
     text-decoration underline
-    text-decoration-color #bdbdbd
+    text-decoration-color $ink_faint
     text-underline-offset 3px
 
     &:hover
-      color $ink
+      color $brand_ink
       text-decoration-color currentColor
 
 .event-subscription__crumb
@@ -162,7 +161,7 @@ $stop = #bf4f4f
     color $muted
 
     &:hover
-      color $ink
+      color $brand_ink
 
 .event-subscription__lede
   max-width 600px
@@ -184,7 +183,7 @@ $stop = #bf4f4f
 .event-subscription__notice
   margin 16px 0
   padding 10px 14px
-  background white
+  background $paper
   border-left 2px solid $link
   font-size 13px
 
@@ -211,8 +210,8 @@ $stop = #bf4f4f
   color $muted
 
 .event-subscription__panel
-  background white
-  border 1px solid $borderColor
+  background $paper
+  border 1px solid $rule
 
 .event-subscription__panel--padded
   display flex
@@ -315,13 +314,13 @@ $stop = #bf4f4f
     font-family 'IBM Plex Mono', monospace !important
 
   &.info
-    background #E5F0F9
+    background $info_tint
 
   &.warning
-    background darken(#FEF8EA, 10%)
+    background $caution_tint
 
   &.critical
-    background lighten(#FFEFE2, 20%)
+    background $negative_tint
     color $stop
     box-shadow inset 0 0 0 1px $stop
 
@@ -331,7 +330,7 @@ $stop = #bf4f4f
   color $muted
 
   strong
-    color #333
+    color $ink_strong
 
 .event-subscription__details
   font-size 12px
@@ -342,7 +341,7 @@ $stop = #bf4f4f
     color $link
 
     &:hover
-      color $ink
+      color $brand_ink
 
   &[open] summary
     margin-bottom 8px
@@ -355,7 +354,7 @@ $stop = #bf4f4f
   margin 0
   padding 10px 12px
   overflow auto
-  background #f7f7f7
+  background $paper_subtle
   font-size 12px
   line-height 1.5
 
@@ -368,7 +367,7 @@ $stop = #bf4f4f
     flex 1
     padding 8px 10px
     overflow-wrap anywhere
-    background #f7f7f7
+    background $paper_subtle
 
 .event-subscription__submit
   display flex
@@ -494,7 +493,7 @@ $stop = #bf4f4f
 .event-subscription__footnote
   margin-top 32px
   padding-top 16px
-  border-top 1px solid $borderColor
+  border-top 1px solid $rule
   font-size 12px
   color $muted
 

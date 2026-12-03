@@ -8,7 +8,7 @@ $home_gutter_narrow = 16px
 
 .home__container
   margin 0 auto
-  background white
+  background $paper
 
 // the header is one slim bar on the content edge, so the headline is the only centered focus
 .home__container > .page-navigation
@@ -30,7 +30,7 @@ $home_gutter_narrow = 16px
   .search__bar
     height 40px
     margin 0
-    border 1px solid $borderColor
+    border 1px solid $rule
 
 .home__intro
 .home__properties
@@ -80,7 +80,7 @@ $home_gutter_narrow = 16px
   font-family 'Inter', sans-serif
   font-size 15px
   line-height 1.5
-  color rgba(0, 0, 0, 0.6)
+  color fade($contrast_pole, 60)
   text-wrap pretty
 
 .home__highlights
@@ -135,7 +135,7 @@ $home_gutter_narrow = 16px
 
   .post
     background none
-    border-bottom 1px solid $borderColor
+    border-bottom 1px solid $rule
     &:last-child
       border-bottom none
 

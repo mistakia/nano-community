@@ -1,43 +1,23 @@
 // Colours follow Base's task views: the stage and priority are coloured
-// text, not filled chips.
-$taskTertiary = #8a8a9a
-$taskRule = #E4E4E4
-$taskAccent = $nanoSoftBlue
-$taskError = #b00020
+// text, not filled chips. Their hues are palette roles, $stage_colors and
+// $priority_colors in variables.styl.
 
 // The site resets every focus outline, so the board's own views draw one for
 // keyboard users.
 .task-board, .task-detail
   a, button:not(.MuiButtonBase-root)
     &:focus-visible
-      outline 2px solid $taskAccent
+      outline 2px solid $accent
       outline-offset 2px
 
   // Cards sit in a scrolling column, which would clip a ring drawn outside.
   .task-board__card:focus-visible
     outline-offset -2px
 
-$stageColors = {
-  in_progress: #1976d2,
-  needs_taker: #e65100,
-  blocked: #d32f2f,
-  triage: #7b1fa2,
-  draft: #78828c,
-  resolved: #2e7d32,
-  closed: #616161
-}
-
-$priorityColors = {
-  critical: #c62828,
-  high: #e65100,
-  medium: #a67c00,
-  low: #558b2f
-}
-
 .task-board, .task-detail
   font-size 14px
   line-height 1.5
-  color $textColor
+  color $ink
   // clears the site's floating menu button
   padding 80px 32px 32px
   width 100%
@@ -47,10 +27,10 @@ $priorityColors = {
     font inherit
     font-size 13px
     padding 6px 8px
-    border 1px solid $controlBorder
+    border 1px solid $control_border
     border-radius 4px
-    background white
-    color $textColor
+    background $paper
+    color $ink
     box-sizing border-box
 
   code
@@ -58,10 +38,10 @@ $priorityColors = {
     font-size 0.9em
     padding 0 3px
     border-radius 2px
-    background rgba(0, 0, 0, 0.05)
+    background fade($contrast_pole, 5)
 
   a
-    color $taskAccent
+    color $accent
 
 // --- shared labels ----------------------------------------------------------
 
@@ -72,24 +52,24 @@ $priorityColors = {
   text-transform uppercase
   white-space nowrap
 
-for $name, $color in $stageColors
+for $name, $color in $stage_colors
   .task-stage[data-stage={$name}]
     color $color
 
-for $name, $color in $priorityColors
+for $name, $color in $priority_colors
   .task-priority[data-priority={$name}]
     color $color
 
 .task-state
-  color $nanoBlueGrey
+  color $brand_muted
 
 .task-kind
   display inline-block
   margin-right 6px
   padding 0 4px
-  border 1px solid $taskRule
+  border 1px solid $rule_faint
   border-radius 2px
-  color $taskTertiary
+  color $task_tertiary
   font-weight 500
   vertical-align 0.12em
 
@@ -98,17 +78,17 @@ for $name, $color in $priorityColors
   font-size 0.9em
 
 .task-age, .task-muted
-  color $taskTertiary
+  color $task_tertiary
 
 .task-untrusted
   margin-left 6px
-  color $taskTertiary
+  color $task_tertiary
   font-size 0.85em
   font-style italic
   cursor help
 
 .task-board__error
-  color $taskError
+  color $error
   margin-top 8px
 
 .task-board__notice
@@ -118,12 +98,12 @@ for $name, $color in $priorityColors
   gap 8px
   align-items center
   font-size 13px
-  color $nanoBlueGrey
+  color $brand_muted
 
 .task-section
   margin 24px 0
   padding-top 16px
-  border-top 1px solid $taskRule
+  border-top 1px solid $rule_faint
 
 .task-section__title
   margin 0 0 12px
@@ -131,18 +111,18 @@ for $name, $color in $priorityColors
   font-weight 600
   letter-spacing 0.06em
   text-transform uppercase
-  color $nanoBlueGrey
+  color $brand_muted
 
 .task-section__count
   margin-left 6px
-  color $taskTertiary
+  color $task_tertiary
   font-weight 500
 
 // The site is set in a monospace face, so code in a title needs no box.
 .task-detail__subject code, .task-board__card-subject code, .task-new__preview-title code
   padding 0
   background none
-  color $nanoBlueGrey
+  color $brand_muted
 
 .task-text
   white-space pre-wrap
@@ -171,7 +151,7 @@ for $name, $color in $priorityColors
   width 7px
   height 7px
   border-radius 50%
-  background #e65100
+  background $stage_colors.needs_taker
   flex none
 
 // --- account and new task pages ---------------------------------------------
@@ -182,7 +162,7 @@ for $name, $color in $priorityColors
 
 .task-account__fine, .task-new__help
   font-size 12px
-  color $taskTertiary
+  color $task_tertiary
 
 .task-account__fine
   .task-account &
@@ -202,7 +182,7 @@ for $name, $color in $priorityColors
   min-width 0
   font-family 'Roboto Mono', monospace
   font-size 12px
-  color $nanoBlueGrey
+  color $brand_muted
   word-break break-all
 
 .task-copy__show
@@ -259,7 +239,7 @@ for $name, $color in $priorityColors
   p
     margin 0 auto
     max-width 66ch
-    color $nanoBlueGrey
+    color $brand_muted
     font-size 13px
 
 .task-board__toolbar
@@ -270,7 +250,7 @@ for $name, $color in $priorityColors
   margin-bottom 24px
 
 .task-board__loading
-  color $taskTertiary
+  color $task_tertiary
   font-size 13px
 
 .task-board__columns
@@ -282,7 +262,7 @@ for $name, $color in $priorityColors
 .task-board__column
   flex 1 0 200px
   min-width 0
-  background $backgroundColor
+  background $ground
   border-radius 8px
   max-height 75vh
   display flex
@@ -314,13 +294,13 @@ for $name, $color in $priorityColors
     letter-spacing 0.06em
     text-transform uppercase
 
-for $name, $color in $stageColors
+for $name, $color in $stage_colors
   .task-board__column[data-column={$name}] h2
     color $color
 
 .task-board__count
   font-size 11px
-  color $taskTertiary
+  color $task_tertiary
 
 .task-board__column-tasks
   overflow-y auto
@@ -334,35 +314,35 @@ for $name, $color in $stageColors
     padding 6px 4px
     border none
     background none
-    color $taskTertiary
+    color $task_tertiary
     font inherit
     font-size 12px
     text-align left
     cursor pointer
 
     &:hover
-      color $textColor
+      color $ink
 
 .task-board__none
   padding 4px 4px 8px
   font-size 12px
-  color $taskTertiary
+  color $task_tertiary
 
 .task-board__card
   display block
-  background white
-  border 1px solid $taskRule
+  background $paper
+  border 1px solid $rule_faint
   border-radius 4px
   padding 10px 12px
   color inherit
   text-decoration none
 
   .task-board &
-    color $textColor
+    color $ink
 
   &:hover
-    border-color $controlBorder
-    box-shadow $offsetShadow
+    border-color $control_border
+    box-shadow $offset_shadow
 
 .task-board__card-subject
   font-size 13px
@@ -375,7 +355,7 @@ for $name, $color in $stageColors
   gap 4px 10px
   align-items center
   font-size 12px
-  color $nanoBlueGrey
+  color $brand_muted
 
 .task-board__empty
   padding 32px
@@ -403,7 +383,7 @@ for $name, $color in $stageColors
   font-size 11px
   letter-spacing 0.08em
   text-transform uppercase
-  color $taskTertiary
+  color $task_tertiary
 
 .task-detail__subject
   margin 8px 0 16px
@@ -426,7 +406,7 @@ for $name, $color in $stageColors
   dt
     flex 0 0 96px
     font-size 12px
-    color $taskTertiary
+    color $task_tertiary
 
   dd
     flex 1 1 auto
@@ -458,15 +438,15 @@ for $name, $color in $stageColors
   cursor pointer
 
   &:hover, &:focus-visible
-    border-color $controlBorder
+    border-color $control_border
 
 .task-inline__caret
   font-size 10px
-  color $taskTertiary
+  color $task_tertiary
 
 .task-inline--staged
   border-style dashed
-  border-color $controlBorder
+  border-color $control_border
 
 .task-detail__save
   display flex
@@ -475,7 +455,7 @@ for $name, $color in $stageColors
   align-items center
   margin -8px 0 24px
   font-size 12px
-  color $nanoBlueGrey
+  color $brand_muted
 
   span
     flex 1 1 100%
@@ -515,21 +495,21 @@ for $name, $color in $stageColors
 
 .task-detail__comment
   padding 8px 0
-  border-bottom 1px solid $taskRule
+  border-bottom 1px solid $rule_faint
 
   &:last-of-type
     border-bottom none
 
 .task-detail__comment-meta
   font-size 12px
-  color $nanoBlueGrey
+  color $brand_muted
   margin-bottom 2px
 
 // --- page chrome ------------------------------------------------------------
 
 .task-board__footer
   padding 32px 0
-  background $backgroundColor
+  background $ground
 
 @media (max-width 750px)
   .task-board, .task-detail

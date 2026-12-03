@@ -1,5 +1,5 @@
 .search__bar
-  background white
+  background $paper
   border-radius 6px
   margin 0 32px 16px
   height 48px
@@ -10,10 +10,10 @@
   transition box-shadow 40ms cubic-bezier(0.4, 0, 0.2, 1) 0ms
 
   &:hover
-    box-shadow 0 1px 6px rgba(32, 33, 36 ,28%)
+    box-shadow $focus_shadow
 
   &.invalid
-    border-color red
+    border-color $error
 
   .search__icon
     margin-left 16px
@@ -39,7 +39,7 @@
   cursor pointer
   margin-right 4px
 
-  border 1px solid #e0e0e0
+  border 1px solid $rule_faint
   border-radius 6px
 
   .MuiSvgIcon-root

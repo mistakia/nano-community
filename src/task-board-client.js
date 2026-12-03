@@ -35,6 +35,7 @@ import {
 
 import theme from './views/theme'
 
+import '@styles/theme.styl'
 import './task-board-client.styl'
 
 const saga_middleware = createSagaMiddleware()

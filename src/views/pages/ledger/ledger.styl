@@ -17,7 +17,7 @@
   .MuiTypography-root
     font-size 0.875rem
     line-height 1.5
-    color #1C2025
+    color $ink_strong
     font-weight 600
 
 .ledger__chart
@@ -27,11 +27,11 @@
   .MuiTypography-root
     font-size 0.875rem
     line-height 1.5
-    color #1C2025
+    color $ink_strong
     font-weight 500
   &.ledger__chart--selected
-    background-color hsl(210, 100%, 96%)
-    color hsl(210, 100%, 42%)
+    background-color $ledger_selected_tint
+    color $ledger_selected_ink
 
 .ledger__category-depth-0
   padding-left 2px
@@ -47,10 +47,10 @@
     height: 100%;
     width: 1px;
     opacity: 1;
-    background: #E5EAF2
+    background: $control_fill
 
   &.ledger__chart--selected:before
-    background hsl(210, 100%, 60%)
+    background $ledger_selected
 
 .ledger__category-depth-2
   padding-left 72px
@@ -63,7 +63,7 @@
     height 100%
     width 1px
     opacity 1
-    background #E5EAF2
+    background $control_fill
 
 .ledger__category-depth-3
   padding-left 90px
@@ -103,7 +103,7 @@
     margin-bottom 16px
 
 .ledger__chart-description
-  background white
+  background $paper
   padding 16px
   border-radius 4px
   max-width 800px
@@ -111,7 +111,7 @@
   width 100%
 
   .section__heading span
-    background white
+    background $paper
 
 .ledger__menu-button
   opacity 1
@@ -121,7 +121,7 @@
   left 50%
   transform translateX(-50%) scale(1)
   z-index 101
-  background-color white
+  background-color $paper
   border-radius 8px
   width 30%
   display flex
@@ -131,14 +131,14 @@
   height 40px
   transition transform 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms, width 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms, height 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms
   overflow hidden
-  border 1px solid $controlBorder
+  border 1px solid $control_border
   &:hover
-    border 1px solid $controlBorder
-    box-shadow $offsetShadow
+    border 1px solid $control_border
+    box-shadow $offset_shadow
 
   &.ledger__menu--open
-    border 1px solid $controlBorder
-    box-shadow $offsetShadow
+    border 1px solid $control_border
+    box-shadow $offset_shadow
     width 60%
     height 80vh // Adjust height as needed for full visibility
 
@@ -151,19 +151,19 @@
   align-items center
   justify-content flex-start
   &:hover
-    color #4A90E2
+    color $accent
     font-weight 600
 
 .ledger__filter-container
   padding 0 16px
-  border-top 1px solid $controlBorder
+  border-top 1px solid $control_border
 
 .ledger__category-container
   padding 0 8px
   display flex
   flex-direction column
   overflow-y auto
-  border-top 1px solid $controlBorder
+  border-top 1px solid $control_border
 
 @media (max-width 750px)
   .ledger__body

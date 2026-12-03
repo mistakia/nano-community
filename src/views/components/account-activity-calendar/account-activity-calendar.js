@@ -2,7 +2,7 @@ import React, { useEffect, useMemo } from 'react'
 import PropTypes from 'prop-types'
 import ImmutablePropTypes from 'react-immutable-proptypes'
 import { List } from 'immutable'
-import ReactEChartsCore from 'echarts-for-react/lib/core'
+import ReactEChartsCore from '@components/themed-chart'
 import * as echarts from 'echarts/core'
 import { HeatmapChart } from 'echarts/charts'
 import {

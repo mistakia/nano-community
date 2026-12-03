@@ -11,6 +11,12 @@ import MetricCard from '@components/metric-card'
 
 import './live.styl'
 
+// A bucket's heat: the palette's low or high heat role (--heat-low, --heat-high
+// in src/styles/variables.styl) at an opacity from 0 to 1, so it follows the
+// colour theme.
+const heat_wash = (end, opacity) =>
+  `color-mix(in srgb, var(--heat-${end}) ${Math.round(Math.min(Math.max(opacity, 0), 1) * 100)}%, transparent)`
+
 const seconds_in_period = {
   '10m': 600,
   '30m': 1800,
@@ -225,7 +231,7 @@ export default function LivePage({
                 (confirmed_percentile.p25 - confirmed_blocks) /
                   (confirmed_percentile.p25 - confirmed_percentile.min) /
                   1.5 || 0
-              confirmed_color = `rgba(253, 162, 145, ${maxPercent})`
+              confirmed_color = heat_wash('low', maxPercent)
             } else if (
               confirmed_blocks >= confirmed_percentile.p25 &&
               confirmed_blocks <= confirmed_percentile.p75
@@ -233,13 +239,13 @@ export default function LivePage({
               const percent =
                 (confirmed_blocks - confirmed_percentile.p25) /
                   (confirmed_percentile.max - confirmed_percentile.p25) || 0
-              confirmed_color = `rgba(46, 163, 221, ${percent})`
+              confirmed_color = heat_wash('high', percent)
             } else {
               const maxPercent =
                 (confirmed_blocks - confirmed_percentile.p75) /
                   (confirmed_percentile.max - confirmed_percentile.p75) /
                   1.5 || 0
-              confirmed_color = `rgba(46, 163, 221, ${maxPercent})`
+              confirmed_color = heat_wash('high', maxPercent)
             }
 
             if (unconfirmed_blocks < unconfirmed_percentile.p25) {
@@ -247,7 +253,7 @@ export default function LivePage({
                 (unconfirmed_percentile.p25 - unconfirmed_blocks) /
                   (unconfirmed_percentile.p25 - unconfirmed_percentile.min) /
                   1.5 || 0
-              unconfirmed_color = `rgba(253, 162, 145, ${maxPercent})`
+              unconfirmed_color = heat_wash('low', maxPercent)
             } else if (
               unconfirmed_blocks >= unconfirmed_percentile.p25 &&
               unconfirmed_blocks <= unconfirmed_percentile.p75
@@ -255,13 +261,13 @@ export default function LivePage({
               const percent =
                 (unconfirmed_blocks - unconfirmed_percentile.p25) /
                   (unconfirmed_percentile.max - unconfirmed_percentile.p25) || 0
-              unconfirmed_color = `rgba(46, 163, 221, ${percent})`
+              unconfirmed_color = heat_wash('high', percent)
             } else {
               const maxPercent =
                 (unconfirmed_blocks - unconfirmed_percentile.p75) /
                   (unconfirmed_percentile.max - unconfirmed_percentile.p75) /
                   1.5 || 0
-              unconfirmed_color = `rgba(46, 163, 221, ${maxPercent})`
+              unconfirmed_color = heat_wash('high', maxPercent)
             }
 
             return (

@@ -1,0 +1,84 @@
+// THE PALETTE, PUBLISHED. Every role in variables.styl becomes a custom
+// property here, once per theme, and `data-theme` on <html> picks the block.
+// This file is imported once per entry (the site and the task board client);
+// a rule in variables.styl would be emitted into every stylesheet.
+//
+// The light block also answers a bare :root, so a page renders light before
+// any script has set the attribute. The pre-paint script in index.html sets it
+// from the stored choice or the system setting, and Material-UI keeps it in
+// step after that (src/views/theme.js).
+:root
+:root[data-theme='light']
+  color-scheme light
+  palette_properties($palette_light)
+
+:root[data-theme='dark']
+  color-scheme dark
+  palette_properties($palette_dark)
+
+body
+  color $body_ink
+
+// react-table takes the site's tokens through its --rt-* properties. Its own
+// defaults are a white, slate-toned table, so in both themes the table's
+// ground, surface, frame and floating shadow take the site's: rows sit on the
+// ground, chrome is edged with the rule, and floating surfaces carry the hard
+// offset shadow. Its accent blue becomes the site's accent.
+:root
+  --rt-ground $ground
+  --rt-bg $paper
+  --rt-frame-rule $rule
+  --rt-frame-shadow $offset_shadow
+  --rt-modal-shadow $offset_shadow
+  --rt-modal-border $control_border
+  --rt-contrast-pole $contrast_pole
+  --rt-on-fill $on_fill
+  --rt-selection $selection
+  --rt-accent $accent
+  --rt-accent-text $accent
+  --rt-active-bar $accent
+  --rt-heat-low $heat_low
+  --rt-heat-high $heat_high
+
+// react-table under the dark theme. Each colour a role does not set above
+// takes the role that means the same thing: its inks are the site's inks, its
+// rules the rule, its washes cut from the contrast pole, its blues the
+// selection.
+:root[data-theme='dark']
+  --rt-text $ink
+  --rt-text-muted $ink_muted
+  --rt-text-subtle $ink_faint
+  --rt-text-disabled fade($ink_faint, 70)
+  --rt-border fade($contrast_pole, 14)
+  --rt-border-subtle $rule
+  --rt-divider $rule_faint
+  --rt-bg-subtle $paper_subtle
+  --rt-bg-hover fade($contrast_pole, 6)
+  --rt-bg-hover-strong strengthen($paper, 8)
+  --rt-bg-selected fade($contrast_pole, 8)
+  --rt-bg-overlay fade($scrim, 60)
+  --rt-shade $contrast_pole
+  --rt-menu-ink $ink
+  --rt-accent-subtle fade($selection, 14)
+  --rt-active-bg fade($selection, 12)
+  --rt-state-chip $selection
+  --rt-chip-selected $selection
+  --rt-sorted-bg fade($caution_tint, 80)
+  --rt-cell-hover fade($selection, 30)
+  --rt-resizer-hover $selection
+  --rt-button-bg $control_fill
+  --rt-button-border $rule
+  --rt-button-hover-bg $control_fill
+  --rt-button-hover-bg-strong strengthen($paper, 25)
+  --rt-control-bg $control_fill
+  --rt-control-border $rule
+  --rt-chip-border $rule
+  --rt-label-text $ink_muted
+  --rt-info-bg $info_tint
+  --rt-info-text $selection
+  --rt-info-border fade($selection, 50)
+  --rt-focus-ring 0 0 0 2px fade($selection, 35)
+  --rt-shadow-overlay none
+  --rt-chart-bar $ink_faint
+  --rt-chart-point $selection
+  --rt-chart-point-edge strengthen($selection, 20)

@@ -4,7 +4,7 @@
   border-radius 8px
   padding 16px
   margin 8px
-  background white
+  background $paper
   display flex
   flex-direction column
   position relative
@@ -24,7 +24,7 @@
 
 .metric__card-subtitle
   font-size 9px
-  color rgba(0,0,0,0.5)
+  color fade($contrast_pole, 50)
 
 .metric__card-row
   position relative
@@ -32,11 +32,11 @@
   justify-content space-between
   align-items center
   padding 8px 0
-  border-bottom 1px solid rgba(0,0,0,0.08)
+  border-bottom 1px solid fade($contrast_pole, 8)
   cursor pointer
   &:hover
   &.selected
-    color $nanoSoftBlue
+    color $accent
   &.selected
     font-weight 900
 
@@ -50,11 +50,11 @@
   left 0
   bottom -1px
   height 2px
-  background rgb(26, 115, 232)
+  background $selection
 
 .metric__card-tooltip.MuiSvgIcon-root
   font-size 18px
-  fill rgba(0,0,0,0.7)
+  fill fade($contrast_pole, 70)
   position absolute
   top 8px
   right 8px

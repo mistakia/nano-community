@@ -1,13 +1,10 @@
 // a warm, washed-out band: the one filled shape on the page
 .network-highlights
-  --highlights-bg #efe8dd
-  --highlights-fg #2a2520
-  --highlights-muted rgba(42, 37, 32, 0.6)
   display flex
   align-items center
   gap 32px
-  background var(--highlights-bg)
-  color var(--highlights-fg)
+  background $highlights_ground
+  color $highlights_ink
   border-radius 8px
   padding 20px 32px
 
@@ -23,7 +20,7 @@
   letter-spacing 0.2em
   line-height 1.6
   text-transform uppercase
-  color var(--highlights-muted)
+  color fade($highlights_ink, 60)
 
   // live indicator
   &:before
@@ -32,16 +29,16 @@
     width 8px
     height 8px
     border-radius 50%
-    background #4caf6a
+    background $live_dot
     animation network-highlights-pulse 2s infinite
 
 @keyframes network-highlights-pulse
   0%
-    box-shadow 0 0 0 0 rgba(76, 175, 106, 0.5)
+    box-shadow 0 0 0 0 rgba($live_dot, 0.5)
   70%
-    box-shadow 0 0 0 8px rgba(76, 175, 106, 0)
+    box-shadow 0 0 0 8px rgba($live_dot, 0)
   100%
-    box-shadow 0 0 0 0 rgba(76, 175, 106, 0)
+    box-shadow 0 0 0 0 rgba($live_dot, 0)
 
 .network-highlights__figures
   flex 1
@@ -61,19 +58,19 @@
 .network-highlights__label
   font-family 'Inter', sans-serif
   font-size 13px
-  color var(--highlights-muted)
+  color fade($highlights_ink, 60)
 
 .network-highlights__note
   margin-top 4px
   font-family 'Inter', sans-serif
   font-size 11px
   line-height 1.4
-  color var(--highlights-muted)
+  color fade($highlights_ink, 60)
 
   a
     color inherit
     text-decoration underline
-    text-decoration-color rgba(42, 37, 32, 0.3)
+    text-decoration-color fade($highlights_ink, 30)
 
 @media (max-width 749px)
   .network-highlights

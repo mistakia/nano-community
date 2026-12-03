@@ -2,6 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Sets data-theme before the first paint, from the reader's stored
+         choice (Material-UI's `mui-mode` key) or else the system setting, so
+         a dark reader never sees a light flash. src/views/theme.js keeps it
+         in step after the app mounts. -->
+    <script>
+      ;(function () {
+        try {
+          var mode = localStorage.getItem('mui-mode') || 'system'
+          if (mode === 'system') {
+            mode = window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light'
+          }
+          document.documentElement.setAttribute('data-theme', mode)
+        } catch (e) {}
+      })()
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Nano Community Tasks</title>
   </head>

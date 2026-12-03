@@ -44,18 +44,18 @@
 
 .representative__head .representative__section
 .account__head .account__section
-  background white
+  background $paper
 
 .account__section-metrics
   font-family 'IBM Plex Mono', monospace
   padding 16px
-  border-bottom 1px solid $borderColor
+  border-bottom 1px solid $rule
   text-align center
 
 .account__section-metric-label
   font-size 12px
   font-weight 800
-  color rgba(0,0,0,0.8)
+  color fade($contrast_pole, 80)
 
 .account__section-metric-body
   font-size 24px
@@ -105,7 +105,7 @@
   overflow hidden
 
 .representative__metrics-menu
-  background white
+  background $paper
   font-family 'IBM Plex Mono', monospace
   border-radius 6px
   .MuiTab-root
@@ -115,8 +115,8 @@
   flex 1
 
 .account__unopened
-  background white
-  border 1px solid $borderColor
+  background $paper
+  border 1px solid $rule
   padding 16px
   margin-bottom 192px
   font-family 'IBM Plex Mono', monospace

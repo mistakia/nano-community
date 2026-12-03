@@ -13,15 +13,15 @@
   font-size 8pt
   font-weight 600
   letter-spacing 0.1em
-  color rgba(0, 0, 0, 0.45)
+  color fade($contrast_pole, 45)
   border-bottom 2px solid transparent
 
   &:hover
-    color rgba(0, 0, 0, 0.8)
+    color fade($contrast_pole, 80)
 
   &.selected
-    color rgba(0, 0, 0, 0.87)
-    border-bottom-color $nanoSoftBlue
+    color fade($contrast_pole, 87)
+    border-bottom-color $accent
 
 // without the card around it, the list's bottom margin would add to the gap below
 @media (max-width 749px)
