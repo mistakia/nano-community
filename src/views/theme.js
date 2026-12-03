@@ -71,6 +71,17 @@ const components = {
       }
     }
   },
+  // The representatives grid is prerendered with the light theme's styles. Its
+  // ink, rules and header ground read the site's CSS variables, so the
+  // prerendered page is already right for a dark reader before the app loads.
+  MuiDataGrid: {
+    styleOverrides: {
+      root: {
+        color: 'var(--control-ink)',
+        '--DataGrid-rowBorderColor': 'var(--rule-faint)'
+      }
+    }
+  },
   MuiAvatarGroup: {
     styleOverrides: {
       root: {
@@ -80,9 +91,17 @@ const components = {
   }
 }
 
+// The DataGrid header and pinned columns sit on the page ground.
+const mixins = {
+  MuiDataGrid: {
+    containerBackground: 'var(--ground)',
+    pinnedBackground: 'var(--ground)'
+  }
+}
+
 const themes = {
-  light: createTheme({ palette: palettes.light, components }),
-  dark: createTheme({ palette: palettes.dark, components })
+  light: createTheme({ palette: palettes.light, components, mixins }),
+  dark: createTheme({ palette: palettes.dark, components, mixins })
 }
 
 export default themes
