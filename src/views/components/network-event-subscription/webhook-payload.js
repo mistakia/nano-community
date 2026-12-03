@@ -44,7 +44,8 @@ if (message.type === 'network_event') {
 } // "network_event_test" is a Send test delivery`
 
 export const WebhookPayloadPreview = () => (
-  <>
+  <details className='event-subscription__details'>
+    <summary>What a delivery looks like</summary>
     <div className='event-subscription__helper'>
       Each delivery is a POST of one event, signed with HMAC-SHA256 in the{' '}
       <code>webhook-signature</code> header (Standard Webhooks). The{' '}
@@ -61,14 +62,15 @@ export const WebhookPayloadPreview = () => (
       webhook failing for {WEBHOOK_DISABLE_AFTER_FAILURE_DAYS} days is disabled,
       and your email gets a notice. The manage page re-enables it.
     </div>
-  </>
+  </details>
 )
 
 export const WebhookVerificationSnippet = () => (
-  <>
+  <details className='event-subscription__details'>
+    <summary>Verify in Node</summary>
     <div className='event-subscription__helper'>
-      Verify each delivery with any Standard Webhooks library. In Node:
+      Any Standard Webhooks library works. In Node:
     </div>
     <pre className='event-subscription__code'>{VERIFICATION_SNIPPET}</pre>
-  </>
+  </details>
 )

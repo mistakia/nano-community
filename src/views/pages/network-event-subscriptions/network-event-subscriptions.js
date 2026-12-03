@@ -147,6 +147,7 @@ const CheckInbox = ({ created, contact_email_address, on_address_change }) => {
         {is_editing ? (
           <div className='event-subscription__inline'>
             <TextField
+              id='event-subscription-new-email'
               size='small'
               type='email'
               label='Email address'
@@ -407,103 +408,97 @@ const SubscriptionForm = ({ on_created }) => {
       <h1>Get alerts</h1>
       <p className='event-subscription__lede'>
         Receive network events by email or webhook as they are recorded. No
-        account needed: your email is your key. Every alert email carries a link
-        to change or stop it.
+        account needed: your email is your key, and every alert email links to
+        change or stop it.
+      </p>
+      <p className='event-subscription__aside'>
+        Already subscribed?{' '}
+        <Link to='/network-events/subscriptions/find'>
+          Email me my manage links
+        </Link>
       </p>
       {new URLSearchParams(location.search).get('deleted') && (
         <div className='event-subscription__notice'>The alert was deleted.</div>
       )}
-      <div className='event-subscription__notice'>
-        Already have alerts?{' '}
-        <Link to='/network-events/subscriptions/find'>
-          Email me my manage links
-        </Link>
-      </div>
-      <SubscriptionFilters filters={filters} on_change={set_filters} numbered />
-      <div className='event-subscription__heading'>
-        <span className='event-subscription__step'>3</span>
-        Where to send
-      </div>
-      <div className='event-subscription__panel event-subscription__panel--padded'>
-        <TextField
-          size='small'
-          type='email'
-          label='Your email: confirms the alert and receives its manage link'
-          placeholder='you@example.com'
-          value={contact_email_address}
-          onChange={(event) => set_contact_email_address(event.target.value)}
-        />
-        <div className='event-subscription__helper'>
-          Pick one or both. Both get the same events.
+      <SubscriptionFilters filters={filters} on_change={set_filters} />
+      <div className='event-subscription__heading'>Where to send</div>
+      <div className='event-subscription__panel'>
+        <div className='event-subscription__panel--padded'>
+          <TextField
+            id='event-subscription-email'
+            size='small'
+            type='email'
+            label='Your email'
+            placeholder='you@example.com'
+            helperText='Confirms the alert and receives its manage link.'
+            value={contact_email_address}
+            onChange={(event) => set_contact_email_address(event.target.value)}
+          />
         </div>
-        <div className='event-subscription__panel'>
-          <div className='event-subscription__row'>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size='small'
-                  checked={use_email}
-                  onChange={(event) => set_use_email(event.target.checked)}
-                />
-              }
-              label='Email me'
-            />
-          </div>
-          {use_email && (
-            <div className='event-subscription__panel--padded'>
-              <ToggleButtonGroup
+        <div className='event-subscription__row'>
+          <FormControlLabel
+            control={
+              <Checkbox
                 size='small'
-                exclusive
-                value={email_cadence}
-                onChange={(event, value) => value && set_email_cadence(value)}>
-                {Object.values(EMAIL_CADENCES).map((cadence) => (
-                  <ToggleButton key={cadence} value={cadence}>
-                    {EMAIL_CADENCE_LABELS[cadence]}
-                  </ToggleButton>
-                ))}
-              </ToggleButtonGroup>
-              <div className='event-subscription__helper'>
-                {EMAIL_CADENCE_HELP[email_cadence]}
-              </div>
-            </div>
-          )}
-          <div className='event-subscription__row'>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size='small'
-                  checked={use_webhook}
-                  onChange={(event) => set_use_webhook(event.target.checked)}
-                />
-              }
-              label={
-                <span>
-                  Send to a webhook
-                  <span className='event-subscription__note'>
-                    {' '}
-                    · for bots, Discord or Slack relays, your own monitoring
-                  </span>
-                </span>
-              }
-            />
-          </div>
-          {use_webhook && (
-            <div className='event-subscription__panel--padded'>
-              <TextField
-                size='small'
-                label='Endpoint URL (https only)'
-                placeholder='https://example.org/hooks/nano'
-                value={webhook_url}
-                onChange={(event) => set_webhook_url(event.target.value)}
+                checked={use_email}
+                onChange={(event) => set_use_email(event.target.checked)}
               />
-              <WebhookPayloadPreview />
+            }
+            label='Email me'
+          />
+        </div>
+        {use_email && (
+          <div className='event-subscription__row event-subscription__row--sub'>
+            <ToggleButtonGroup
+              size='small'
+              exclusive
+              aria-label='Email frequency'
+              value={email_cadence}
+              onChange={(event, value) => value && set_email_cadence(value)}>
+              {Object.values(EMAIL_CADENCES).map((cadence) => (
+                <ToggleButton key={cadence} value={cadence}>
+                  {EMAIL_CADENCE_LABELS[cadence]}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+            <div className='event-subscription__helper'>
+              {EMAIL_CADENCE_HELP[email_cadence]}
             </div>
-          )}
+          </div>
+        )}
+        <div className='event-subscription__row'>
+          <FormControlLabel
+            control={
+              <Checkbox
+                size='small'
+                checked={use_webhook}
+                onChange={(event) => set_use_webhook(event.target.checked)}
+              />
+            }
+            label={
+              <span>
+                Send to a webhook
+                <span className='event-subscription__note'>
+                  {' '}
+                  · for bots, relays, monitoring
+                </span>
+              </span>
+            }
+          />
         </div>
-        <div className='event-subscription__helper'>
-          We send one confirmation email first. Nothing is delivered, by email
-          or webhook, until you click it.
-        </div>
+        {use_webhook && (
+          <div className='event-subscription__row event-subscription__row--sub'>
+            <TextField
+              id='event-subscription-webhook-url'
+              size='small'
+              label='Endpoint URL (https only)'
+              placeholder='https://example.org/hooks/nano'
+              value={webhook_url}
+              onChange={(event) => set_webhook_url(event.target.value)}
+            />
+            <WebhookPayloadPreview />
+          </div>
+        )}
       </div>
       <div className='event-subscription__submit'>
         {are_subscriptions_open ? (
@@ -521,7 +516,7 @@ const SubscriptionForm = ({ on_created }) => {
           disableElevation
           disabled={is_submitting || !are_subscriptions_open}
           onClick={submit}>
-          {is_submitting ? 'Creating…' : 'Create alert subscription'}
+          {is_submitting ? 'Creating…' : 'Create alert'}
         </Button>
       </div>
       {problem && (
@@ -529,14 +524,19 @@ const SubscriptionForm = ({ on_created }) => {
           {problem}
         </div>
       )}
-      <div className='event-subscription__heading'>Other ways to follow</div>
-      <div className='event-subscription__helper'>
-        Or follow a feed (<a href={FEED_ATOM_PATH}>Atom</a> ·{' '}
-        <a href={FEED_JSON_PATH}>JSON</a>). Building a bot?{' '}
-        <a href='/getting-started-devs/network-events-api'>
-          Sign requests with your Nano key
-        </a>
-        .
+      <div className='event-subscription__footnote'>
+        <p>
+          We send one confirmation email first. Nothing is delivered, by email
+          or webhook, until you click it.
+        </p>
+        <p>
+          Or follow a feed (<a href={FEED_ATOM_PATH}>Atom</a> ·{' '}
+          <a href={FEED_JSON_PATH}>JSON</a>). Building a bot?{' '}
+          <a href='/getting-started-devs/network-events-api'>
+            Sign requests with your Nano key
+          </a>
+          .
+        </p>
       </div>
     </>
   )

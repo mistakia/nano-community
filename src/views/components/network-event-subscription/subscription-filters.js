@@ -133,11 +133,11 @@ const RepresentativePicker = ({ representatives, on_change }) => {
 
   return (
     <div className='event-subscription__stack'>
-      <div className='event-subscription__inline'>
+      <div className='event-subscription__field-row'>
         <TextField
+          id='event-subscription-representative'
           size='small'
-          fullWidth
-          label='Representative account or alias'
+          label='Representative'
           placeholder='nano_… or a name like Nano Charts'
           value={input}
           disabled={is_searching}
@@ -156,7 +156,7 @@ const RepresentativePicker = ({ representatives, on_change }) => {
       <div
         className={`event-subscription__helper ${problem ? 'event-subscription__error' : ''}`}>
         {problem ||
-          `Press Enter to add. Up to ${MAX_REPRESENTATIVE_ACCOUNTS_PER_SUBSCRIPTION}.`}
+          `Address or name, then Enter. Up to ${MAX_REPRESENTATIVE_ACCOUNTS_PER_SUBSCRIPTION}.`}
       </div>
       {Boolean(choices.length) && (
         <div className='event-subscription__choices'>
@@ -231,8 +231,7 @@ const EventTypePicker = ({
               {group === 'network_wide' && (
                 <span className='event-subscription__note'>
                   {' '}
-                  · not tied to one representative, so sent whatever you picked
-                  above
+                  · sent whichever representatives you pick
                 </span>
               )}
             </div>
@@ -279,7 +278,7 @@ const EventTypePicker = ({
               Also tell me when a condition ends
               <span className='event-subscription__note'>
                 {' '}
-                · for example “Offline ended”, so you know it recovered
+                · such as “Offline ended”
               </span>
             </span>
           }
@@ -352,7 +351,7 @@ const SubscriptionEstimate = ({ filters }) => {
   return (
     <div className='event-subscription__estimate'>
       <span>
-        In the last 30 days, these choices would have sent{' '}
+        In the last 30 days these choices would have sent{' '}
         <strong>
           {estimate.alert_count}{' '}
           {estimate.alert_count === 1 ? 'alert' : 'alerts'}
@@ -368,15 +367,12 @@ SubscriptionEstimate.propTypes = {
   filters: PropTypes.object.isRequired
 }
 
-// Steps one and two of the form, reused by the manage page's filter editor.
-export default function SubscriptionFilters({ filters, on_change, numbered }) {
+// The representative and event sections of the form, reused by the manage page's filter editor.
+export default function SubscriptionFilters({ filters, on_change }) {
   const update = (changes) => on_change({ ...filters, ...changes })
   return (
     <>
-      <div className='event-subscription__heading'>
-        {numbered && <span className='event-subscription__step'>1</span>}
-        Which representatives
-      </div>
+      <div className='event-subscription__heading'>Representatives</div>
       <div className='event-subscription__panel event-subscription__panel--padded'>
         <ToggleButtonGroup
           size='small'
@@ -385,13 +381,12 @@ export default function SubscriptionFilters({ filters, on_change, numbered }) {
           onChange={(event, value) =>
             value && update({ is_all_representatives: value === 'all' })
           }>
-          <ToggleButton value='some'>Specific representatives</ToggleButton>
+          <ToggleButton value='some'>Specific</ToggleButton>
           <ToggleButton value='all'>All representatives</ToggleButton>
         </ToggleButtonGroup>
         {filters.is_all_representatives ? (
           <div className='event-subscription__helper'>
-            Every representative, including ones that start voting later. Expect
-            more alerts: see the estimate below.
+            Every representative, including ones that start voting later.
           </div>
         ) : (
           <RepresentativePicker
@@ -400,10 +395,7 @@ export default function SubscriptionFilters({ filters, on_change, numbered }) {
           />
         )}
       </div>
-      <div className='event-subscription__heading'>
-        {numbered && <span className='event-subscription__step'>2</span>}
-        Which events
-      </div>
+      <div className='event-subscription__heading'>Events</div>
       <EventTypePicker
         network_event_types={filters.network_event_types}
         include_condition_ended_events={filters.include_condition_ended_events}
@@ -416,6 +408,5 @@ export default function SubscriptionFilters({ filters, on_change, numbered }) {
 
 SubscriptionFilters.propTypes = {
   filters: PropTypes.object.isRequired,
-  on_change: PropTypes.func.isRequired,
-  numbered: PropTypes.bool
+  on_change: PropTypes.func.isRequired
 }

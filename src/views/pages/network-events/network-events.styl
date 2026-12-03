@@ -6,6 +6,40 @@
   h1
     margin 0
 
+.network-events
+  .MuiInputBase-root
+  .MuiInputLabel-root
+  .MuiButton-root
+    font-family 'IBM Plex Mono', monospace
+    font-size 14px
+
+  .MuiOutlinedInput-root
+    background white
+
+  .MuiOutlinedInput-notchedOutline
+    border-color #d6d6d6
+
+  .MuiButton-root
+    text-transform none
+    letter-spacing 0
+    font-weight 500
+
+  .MuiButton-outlined
+    padding 4px 14px
+    border-color #cfcfcf
+    background white
+
+  .MuiButton-text
+    border-color transparent
+
+    &:hover
+    &.Mui-focusVisible
+      border-color transparent
+      box-shadow none
+      background transparent
+      text-decoration underline
+      text-underline-offset 3px
+
 .network-events__head
   display flex
   flex-wrap wrap
@@ -22,7 +56,6 @@
 
   .MuiTextField-root
     min-width 200px
-    background white
 
 .network-events__list
   background white
@@ -49,9 +82,12 @@
     background #fafafa
 
 .network-event__severity
+  height 20px
+
   .MuiChip-label
+    padding 0 8px
     text-transform capitalize
-    font-size 12px
+    font-size 11px
     font-weight 600
     font-family 'IBM Plex Mono', monospace !important
 
@@ -64,7 +100,7 @@
   &.critical
     background lighten(#FFEFE2, 20%)
     color #bf4f4f
-    border 1px solid #bf4f4f
+    box-shadow inset 0 0 0 1px #bf4f4f
 
 .network-event__title
   flex 1
@@ -104,3 +140,9 @@
 
 .network-event__bell
   color #666
+
+// Between the mobile breakpoint and a wide screen, the fixed menu trigger
+// sits over the title.
+@media (min-width 750px) and (max-width 1250px)
+  .network-events
+    padding-top 84px

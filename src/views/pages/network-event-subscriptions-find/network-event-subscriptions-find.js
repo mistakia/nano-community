@@ -63,6 +63,7 @@ export default function NetworkEventSubscriptionsFindPage() {
         </p>
         <div className='event-subscription__panel event-subscription__panel--padded'>
           <TextField
+            id='event-subscription-find-email'
             size='small'
             type='email'
             label='Email address'

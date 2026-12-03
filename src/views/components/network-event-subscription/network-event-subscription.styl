@@ -1,61 +1,214 @@
+$ink = #000034
+$muted = #6b6b6b
+$faint = #ebebeb
+$link = #4A90E2
+$ok = #3bb273
+$hold = #d9a400
+$stop = #bf4f4f
+
 .event-subscription
-  max-width 760px
+  max-width 680px
   margin 0 auto
-  padding 48px 16px 32px
+  padding 48px 16px 40px
+  font-size 14px
+  line-height 1.55
 
   h1
-    margin 0 0 8px
+    margin 0 0 6px
+    line-height 1.2
 
   code
     font-family 'IBM Plex Mono', monospace
+    font-size 12px
+
+  // MUI controls take the page's face and sentence case, so the form reads
+  // as one surface instead of a stack of widgets.
+  .MuiInputBase-root
+  .MuiInputLabel-root
+  .MuiFormControlLabel-label
+  .MuiFormHelperText-root
+  .MuiToggleButton-root
+  .MuiChip-root
+  .MuiButton-root
+    font-family 'IBM Plex Mono', monospace
+
+  .MuiInputBase-root
+  .MuiInputLabel-root
+  .MuiFormControlLabel-label
+    font-size 14px
+
+  .MuiOutlinedInput-root
+    background white
+
+  .MuiOutlinedInput-notchedOutline
+    border-color #d6d6d6
+
+  .MuiCheckbox-root
+    padding 6px
+    color #9a9a9a
+
+    &.Mui-checked
+      color $ink
+
+  .MuiButton-root
+    min-width 0
+    text-transform none
+    letter-spacing 0
     font-size 13px
+    font-weight 500
+    box-shadow none
+
+  // Text buttons read as links: no frame, no offset shadow.
+  .MuiButton-text
+    padding 2px 6px
+    border-color transparent
+    color $link
+
+    &:hover
+    &.Mui-focusVisible
+      border-color transparent
+      box-shadow none
+      background transparent
+      color $ink
+      text-decoration underline
+      text-underline-offset 3px
+
+    &.Mui-disabled
+      border-color transparent
+      color #aaa
+
+  .MuiButton-textError
+    color $stop
+
+    &:hover
+    &.Mui-focusVisible
+      color $stop
+
+  .MuiButton-outlined
+    padding 4px 14px
+    border-color #cfcfcf
+    background white
+
+  .MuiButton-contained
+    padding 7px 20px
+    border 1px solid $ink
+    background $ink
+    color white
+
+    &:hover
+    &.Mui-focusVisible
+      border-color $ink
+      background $ink
+      color white
+      box-shadow #D0D0D0 4px 4px 0px 0px
+
+    &.Mui-disabled
+      border-color #d6d6d6
+      background #e4e4e4
+      color #999
+
+  .MuiToggleButtonGroup-root
+    background white
+
+  .MuiToggleButton-root
+    padding 5px 14px
+    white-space nowrap
+    border-color #d6d6d6
+    text-transform none
+    font-size 13px
+    color $muted
+
+    &.Mui-selected
+      background $ink
+      color white
+
+      &:hover
+        background $ink
+
+  .MuiChip-root
+    height 26px
+    font-size 12px
+    background white
+    border 1px solid #d6d6d6
+
+// Prose links carry a quiet underline so they read as links in grey text.
+.event-subscription__lede
+.event-subscription__lede + .event-subscription__panel
+  margin-top 24px
+
+.event-subscription__panel--padded > .event-subscription__submit
+  margin-top 4px
+
+.event-subscription__aside
+.event-subscription__estimate
+.event-subscription__footnote
+.event-subscription__helper
+.event-subscription__notice
+  a
+    color inherit
+    text-decoration underline
+    text-decoration-color #bdbdbd
+    text-underline-offset 3px
+
+    &:hover
+      color $ink
+      text-decoration-color currentColor
 
 .event-subscription__crumb
-  margin-bottom 8px
-  font-size 14px
+  margin-bottom 20px
+  font-size 12px
+
+  a
+    color $muted
+
+    &:hover
+      color $ink
 
 .event-subscription__lede
-  margin 0 0 16px
-  color #444
+  max-width 600px
+  margin 0 0 8px
+  color $muted
+
+.event-subscription__aside
+  margin 0 0 8px
+  font-size 13px
+  color $muted
 
 .event-subscription__head
   display flex
   flex-wrap wrap
-  align-items center
+  align-items baseline
   justify-content space-between
   gap 8px
 
 .event-subscription__notice
-  margin 12px 0
+  margin 16px 0
   padding 10px 14px
   background white
-  border 1px solid $borderColor
-  border-left 3px solid #4a90e2
-  font-size 14px
+  border-left 2px solid $link
+  font-size 13px
 
   &.warning
-    border-left-color #d9a400
+    border-left-color $hold
 
   &.error
-    border-left-color #bf4f4f
+    border-left-color $stop
+
+  .event-subscription__inline
+  .event-subscription__stack
+    margin-top 8px
 
 .event-subscription__heading
   display flex
-  align-items center
+  align-items baseline
+  justify-content space-between
   gap 8px
-  margin 24px 0 8px
+  margin 32px 0 10px
+  font-size 11px
   font-weight 600
-
-.event-subscription__step
-  display inline-flex
-  align-items center
-  justify-content center
-  width 22px
-  height 22px
-  border-radius 50%
-  background #222
-  color white
-  font-size 12px
+  letter-spacing 0.08em
+  text-transform uppercase
+  color $muted
 
 .event-subscription__panel
   background white
@@ -65,7 +218,7 @@
   display flex
   flex-direction column
   gap 12px
-  padding 12px 16px
+  padding 16px 20px
 
 .event-subscription__stack
   display flex
@@ -78,42 +231,72 @@
   align-items center
   gap 8px
 
+.event-subscription__inline
+.event-subscription__helper
+.event-subscription__stack
+  > .MuiButton-text:first-child
+    margin-left -6px
+
+.event-subscription__field-row
+  display flex
+  align-items flex-start
+  gap 8px
+
+  .MuiTextField-root
+    flex 1
+
+  .MuiButton-root
+    height 40px
+
 .event-subscription__row
   display flex
-  flex-wrap wrap
   align-items center
   justify-content space-between
-  gap 8px
-  padding 2px 16px
-  border-bottom 1px solid $borderColor
+  gap 12px
+  min-height 40px
+  padding 0 16px 0 10px
+  border-top 1px solid $faint
 
-  &:last-child
-    border-bottom none
+  .MuiFormControlLabel-root
+    margin-right 0
+
+.event-subscription__row--sub
+  flex-direction column
+  align-items stretch
+  justify-content flex-start
+  gap 8px
+  padding 4px 16px 14px 44px
+  border-top none
 
 .event-subscription__group-label
-  padding 10px 16px 2px
+  padding 14px 16px 6px
   font-size 12px
-  font-weight 600
-  text-transform uppercase
-  color #666
+  color $muted
+
+  &:first-child
+    padding-top 10px
 
 .event-subscription__note
-  font-size 13px
+  font-size 12px
   font-weight normal
   text-transform none
-  color #777
+  letter-spacing 0
+  color $muted
 
 .event-subscription__helper
-  font-size 13px
-  color #666
+  font-size 12px
+  color $muted
 
 .event-subscription__error
-  color #bf4f4f
+  color $stop
 
 .event-subscription__pills
   display flex
   flex-wrap wrap
   gap 6px
+
+  &:empty
+    display none
 
 .event-subscription__choices
   display flex
@@ -121,9 +304,13 @@
   align-items flex-start
 
 .event-subscription__severity
+  height 20px
+  border none
+
   .MuiChip-label
+    padding 0 8px
     text-transform capitalize
-    font-size 12px
+    font-size 11px
     font-weight 600
     font-family 'IBM Plex Mono', monospace !important
 
@@ -135,22 +322,42 @@
 
   &.critical
     background lighten(#FFEFE2, 20%)
-    color #bf4f4f
-    border 1px solid #bf4f4f
+    color $stop
+    box-shadow inset 0 0 0 1px $stop
 
 .event-subscription__estimate
-  margin-top 8px
-  padding 10px 16px
-  background $backgroundColor
-  border 1px dashed $borderColor
-  font-size 14px
+  margin-top 10px
+  font-size 13px
+  color $muted
+
+  strong
+    color #333
+
+.event-subscription__details
+  font-size 12px
+  color $muted
+
+  summary
+    cursor pointer
+    color $link
+
+    &:hover
+      color $ink
+
+  &[open] summary
+    margin-bottom 8px
+
+  > .event-subscription__helper
+  > .event-subscription__code
+    margin-bottom 8px
 
 .event-subscription__code
   margin 0
-  padding 10px
+  padding 10px 12px
   overflow auto
-  background $backgroundColor
+  background #f7f7f7
   font-size 12px
+  line-height 1.5
 
 .event-subscription__secret
   display flex
@@ -159,9 +366,9 @@
 
   code
     flex 1
-    padding 6px 8px
+    padding 8px 10px
     overflow-wrap anywhere
-    background $backgroundColor
+    background #f7f7f7
 
 .event-subscription__submit
   display flex
@@ -169,59 +376,153 @@
   align-items center
   justify-content space-between
   gap 12px
-  margin-top 20px
+  margin-top 24px
 
 .event-subscription__turnstile
   min-height 65px
 
 .event-subscription__kv
   display grid
-  grid-template-columns max-content 1fr
-  gap 6px 16px
+  grid-template-columns max-content 1fr auto
+  align-items baseline
+  gap 10px 24px
   margin 0
-  font-size 14px
 
   dt
-    color #666
+    font-size 13px
+    color $muted
 
   dd
     margin 0
+    overflow-wrap anywhere
+
+  .MuiButton-text
+    padding 0 2px
+    justify-self end
 
 .event-subscription__destination
   display flex
   flex-direction column
-  gap 6px
-  padding 12px 16px
-  border-bottom 1px solid $borderColor
+  gap 4px
+  padding 14px 20px
+  border-top 1px solid $faint
 
-  &:last-child
-    border-bottom none
+  &:first-child
+    border-top none
+
+  .event-subscription__notice
+    margin 8px 0 0
+
+.event-subscription__destination-head
+  display flex
+  flex-wrap wrap
+  align-items baseline
+  justify-content space-between
+  gap 4px 16px
+
+.event-subscription__destination-name
+  min-width 0
+  overflow-wrap anywhere
+
+  strong
+    font-weight 600
+
+.event-subscription__actions
+  display flex
+  flex-wrap wrap
+  align-items center
+  gap 2px 4px
+  margin-right -6px
+
+.event-subscription__select
+  font-size 13px
+
+  .MuiSelect-select
+    padding 2px 24px 2px 0 !important
+    color $link
+
+  .MuiSvgIcon-root
+    right 0
+    color $link
 
 .event-subscription__status-dot
   display inline-block
-  width 8px
-  height 8px
-  margin-right 6px
+  width 7px
+  height 7px
+  margin-right 8px
   border-radius 50%
-  background #3bb273
+  background $ok
+  vertical-align 1px
 
   &.paused
-    background #d9a400
+    background $hold
 
   &.stopped
-    background #bf4f4f
+    background $stop
+
+.event-subscription__table-wrap
+  overflow-x auto
 
 .event-subscription__table
   width 100%
   border-collapse collapse
-  font-size 13px
+  font-size 12px
 
   th
   td
-    padding 6px 12px
+    padding 8px 16px
     text-align left
-    border-bottom 1px solid $borderColor
+    vertical-align top
+    border-top 1px solid $faint
 
   th
-    color #666
+    border-top none
+    font-size 11px
     font-weight 600
+    letter-spacing 0.06em
+    text-transform uppercase
+    color $muted
+    white-space nowrap
+
+  td:nth-child(3)
+    white-space nowrap
+
+.event-subscription__footnote
+  margin-top 32px
+  padding-top 16px
+  border-top 1px solid $borderColor
+  font-size 12px
+  color $muted
+
+  p
+    margin 0 0 6px
+
+@media (max-width 600px)
+  .event-subscription__panel--padded
+    padding 14px 14px
+
+  .event-subscription__destination
+    padding 12px 14px
+
+  .event-subscription__row
+    padding-right 12px
+
+  .event-subscription__row--sub
+    padding-left 16px
+
+  .event-subscription .MuiToggleButton-root
+    padding 5px 10px
+    font-size 12px
+
+  .event-subscription__kv
+    grid-template-columns 1fr auto
+
+    dt
+      grid-column 1 / -1
+      margin-bottom -8px
+
+// Between the mobile breakpoint and a wide screen, the fixed menu trigger
+// sits over the top-left of the column.
+@media (min-width 750px) and (max-width 960px)
+  .event-subscription
+    padding-top 84px

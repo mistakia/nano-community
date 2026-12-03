@@ -48,17 +48,16 @@ export const WebhookTest = ({
   return (
     <div className='event-subscription__stack'>
       <div className='event-subscription__inline'>
-        <span>
-          Send a sample <code>representative_offline</code> event to{' '}
-          <code>{webhook_url}</code>
-        </span>
         <Button
           size='small'
-          variant='outlined'
           onClick={send}
           disabled={is_sending || is_waiting_for_confirmation}>
           {is_sending ? 'Sending…' : 'Send test'}
         </Button>
+        <span className='event-subscription__helper'>
+          A sample <code>representative_offline</code> event to{' '}
+          <code>{webhook_url}</code>
+        </span>
       </div>
       {is_waiting_for_confirmation && (
         <div className='event-subscription__helper'>

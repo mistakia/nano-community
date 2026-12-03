@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import dayjs from 'dayjs'
 import Button from '@mui/material/Button'
 import MenuItem from '@mui/material/MenuItem'
+import Select from '@mui/material/Select'
 import TextField from '@mui/material/TextField'
 
 import Seo from '@components/seo'
@@ -273,18 +274,79 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
 
   return (
     <div className='event-subscription__destination'>
-      <div className='event-subscription__inline'>
-        <span
-          className={`event-subscription__status-dot ${status_dot_class(status)}`}
-        />
-        <strong>{is_webhook ? 'Webhook' : 'Email'}</strong>
-        <span>
+      <div className='event-subscription__destination-head'>
+        <div className='event-subscription__destination-name'>
+          <span
+            className={`event-subscription__status-dot ${status_dot_class(status)}`}
+          />
+          <strong>{is_webhook ? 'Webhook' : 'Email'}</strong>{' '}
           {is_webhook ? (
             <code>{destination.webhook_url}</code>
           ) : (
             subscription.contact_email_address
           )}
-        </span>
+        </div>
+        <div className='event-subscription__actions'>
+          {!is_webhook && (
+            <Select
+              variant='standard'
+              disableUnderline
+              className='event-subscription__select'
+              inputProps={{ 'aria-label': 'Email frequency' }}
+              value={destination.email_cadence}
+              disabled={is_busy}
+              onChange={(event) =>
+                run(async () => {
+                  await update_destination({
+                    ...ids,
+                    changes: { email_cadence: event.target.value }
+                  })
+                  await on_changed()
+                })
+              }>
+              {Object.values(EMAIL_CADENCES).map((cadence) => (
+                <MenuItem key={cadence} value={cadence}>
+                  {EMAIL_CADENCE_LABELS[cadence]}
+                </MenuItem>
+              ))}
+            </Select>
+          )}
+          {status === DESTINATION_STATUSES.active && (
+            <Button
+              size='small'
+              disabled={is_busy}
+              onClick={() => set_status('paused')}>
+              Pause
+            </Button>
+          )}
+          {status === DESTINATION_STATUSES.paused && (
+            <Button
+              size='small'
+              disabled={is_busy}
+              onClick={() => set_status('active')}>
+              Resume
+            </Button>
+          )}
+          {status === DESTINATION_STATUSES.disabled_after_failures && (
+            <Button
+              size='small'
+              disabled={is_busy}
+              onClick={() => set_status('active')}>
+              Re-enable
+            </Button>
+          )}
+          {is_webhook && !previous_expires_at && (
+            <Button size='small' onClick={() => set_is_rotating(true)}>
+              Rotate secret
+            </Button>
+          )}
+          <Button
+            size='small'
+            color='error'
+            onClick={() => set_is_removing(true)}>
+            Remove
+          </Button>
+        </div>
       </div>
       <div className='event-subscription__helper'>
         {DESTINATION_STATUS_TEXT[status] || status}
@@ -292,66 +354,6 @@ const Destination = ({ destination, auth, subscription, on_changed }) => {
           ` · last delivered ${format_time(destination.last_delivered_at)}`}
         {destination.last_response_status_code &&
           ` · last response ${destination.last_response_status_code}`}
-      </div>
-      <div className='event-subscription__inline'>
-        {!is_webhook && (
-          <TextField
-            select
-            size='small'
-            label='Frequency'
-            value={destination.email_cadence}
-            disabled={is_busy}
-            onChange={(event) =>
-              run(async () => {
-                await update_destination({
-                  ...ids,
-                  changes: { email_cadence: event.target.value }
-                })
-                await on_changed()
-              })
-            }>
-            {Object.values(EMAIL_CADENCES).map((cadence) => (
-              <MenuItem key={cadence} value={cadence}>
-                {EMAIL_CADENCE_LABELS[cadence]}
-              </MenuItem>
-            ))}
-          </TextField>
-        )}
-        {status === DESTINATION_STATUSES.active && (
-          <Button
-            size='small'
-            disabled={is_busy}
-            onClick={() => set_status('paused')}>
-            Pause
-          </Button>
-        )}
-        {status === DESTINATION_STATUSES.paused && (
-          <Button
-            size='small'
-            disabled={is_busy}
-            onClick={() => set_status('active')}>
-            Resume
-          </Button>
-        )}
-        {status === DESTINATION_STATUSES.disabled_after_failures && (
-          <Button
-            size='small'
-            disabled={is_busy}
-            onClick={() => set_status('active')}>
-            Re-enable
-          </Button>
-        )}
-        {is_webhook && !previous_expires_at && (
-          <Button size='small' onClick={() => set_is_rotating(true)}>
-            Rotate secret
-          </Button>
-        )}
-        <Button
-          size='small'
-          color='error'
-          onClick={() => set_is_removing(true)}>
-          Remove
-        </Button>
       </div>
       {is_removing && (
         <div className='event-subscription__notice warning'>
@@ -504,7 +506,7 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
         <div className='event-subscription__inline'>
           {webhook_count < MAX_WEBHOOK_DESTINATIONS_PER_SUBSCRIPTION && (
             <Button size='small' onClick={() => set_is_adding(true)}>
-              + Add webhook
+              Add webhook
             </Button>
           )}
           {!has_email && subscription.contact_email_address && (
@@ -517,12 +519,12 @@ const AddDestination = ({ subscription, auth, on_changed }) => {
                   email_cadence: EMAIL_CADENCES.each_event
                 })
               }>
-              + Add email
+              Add email
             </Button>
           )}
           <span className='event-subscription__helper'>
-            Up to {MAX_WEBHOOK_DESTINATIONS_PER_SUBSCRIPTION} webhooks per
-            alert. Removing the last destination deletes the alert.
+            Up to {MAX_WEBHOOK_DESTINATIONS_PER_SUBSCRIPTION} webhooks. Removing
+            the last destination deletes the alert.
           </span>
         </div>
       )}
@@ -603,50 +605,50 @@ const Settings = ({ subscription, representatives, auth, on_changed }) => {
           </div>
         </>
       ) : (
-        <dl className='event-subscription__kv'>
-          <dt>Representatives</dt>
-          <dd>
-            {describe_representatives(saved_filters)}{' '}
-            <Button size='small' onClick={start_filter_edit}>
-              Edit
-            </Button>
-          </dd>
-          <dt>Events</dt>
-          <dd>
-            {describe_types(subscription)}{' '}
-            <Button size='small' onClick={start_filter_edit}>
-              Edit
-            </Button>
-          </dd>
-          {subscription.contact_email_address && (
-            <>
-              <dt>Contact email</dt>
-              <dd>
-                {subscription.contact_email_address}{' '}
-                <Button
-                  size='small'
-                  onClick={() => {
-                    set_email_address(subscription.contact_email_address)
-                    set_is_editing_email(true)
-                  }}>
-                  Change
-                </Button>
-              </dd>
-            </>
-          )}
-          <dt>Created</dt>
-          <dd>{format_time(subscription.created_at)}</dd>
-          {subscription.confirmed_at && (
-            <>
-              <dt>Confirmed</dt>
-              <dd>{format_time(subscription.confirmed_at)}</dd>
-            </>
-          )}
-        </dl>
+        <>
+          <dl className='event-subscription__kv'>
+            <dt>Representatives</dt>
+            <dd>{describe_representatives(saved_filters)}</dd>
+            <dd>
+              <Button size='small' onClick={start_filter_edit}>
+                Edit
+              </Button>
+            </dd>
+            <dt>Events</dt>
+            <dd>{describe_types(subscription)}</dd>
+            <dd>
+              <Button size='small' onClick={start_filter_edit}>
+                Edit
+              </Button>
+            </dd>
+            {subscription.contact_email_address && (
+              <>
+                <dt>Contact email</dt>
+                <dd>{subscription.contact_email_address}</dd>
+                <dd>
+                  <Button
+                    size='small'
+                    onClick={() => {
+                      set_email_address(subscription.contact_email_address)
+                      set_is_editing_email(true)
+                    }}>
+                    Change
+                  </Button>
+                </dd>
+              </>
+            )}
+          </dl>
+          <div className='event-subscription__helper'>
+            Created {format_time(subscription.created_at)}
+            {subscription.confirmed_at &&
+              ` · confirmed ${format_time(subscription.confirmed_at)}`}
+          </div>
+        </>
       )}
       {is_editing_email && (
         <div className='event-subscription__inline'>
           <TextField
+            id='event-subscription-new-email'
             size='small'
             type='email'
             label='New contact email'
@@ -721,7 +723,7 @@ const RecentDeliveries = ({ subscription, recent_deliveries }) => {
     )
   }
   return (
-    <div className='event-subscription__panel'>
+    <div className='event-subscription__panel event-subscription__table-wrap'>
       <table className='event-subscription__table'>
         <thead>
           <tr>
@@ -835,6 +837,11 @@ const ManageSubscription = ({ fragment }) => {
       set_problem(null)
       try {
         await action()
+        // The confirmation notice belongs to the link just opened, not to
+        // what the visitor does next.
+        set_confirmation((current) =>
+          current === 'confirmed' ? null : current
+        )
         await load()
       } catch (error) {
         set_problem(error.message)
@@ -909,22 +916,16 @@ const ManageSubscription = ({ fragment }) => {
         <h1>Your alert</h1>
         <div className='event-subscription__inline'>
           {status === SUBSCRIPTION_STATUSES.active && (
-            <Button
-              variant='outlined'
-              disabled={is_busy}
-              onClick={() => pause()}>
+            <Button disabled={is_busy} onClick={() => pause()}>
               Pause
             </Button>
           )}
           {status === SUBSCRIPTION_STATUSES.paused && (
-            <Button variant='outlined' disabled={is_busy} onClick={resume}>
+            <Button disabled={is_busy} onClick={resume}>
               Resume
             </Button>
           )}
-          <Button
-            variant='outlined'
-            color='error'
-            onClick={() => set_is_asking_delete(true)}>
+          <Button color='error' onClick={() => set_is_asking_delete(true)}>
             Delete
           </Button>
         </div>
@@ -1059,7 +1060,7 @@ const ManageSubscription = ({ fragment }) => {
         subscription={subscription}
         recent_deliveries={subscription.recent_deliveries || []}
       />
-      <div className='event-subscription__notice warning'>
+      <div className='event-subscription__footnote'>
         Pausing drops the alerts due meanwhile, and resuming sends nothing
         missed; the table above shows what was dropped. A webhook failing for{' '}
         {WEBHOOK_DISABLE_AFTER_FAILURE_DAYS} days in a row is disabled, and the

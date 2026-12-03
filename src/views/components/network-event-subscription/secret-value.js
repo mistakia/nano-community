@@ -18,7 +18,7 @@ export default function SecretValue({ value }) {
   return (
     <div className='event-subscription__secret'>
       <code>{value}</code>
-      <Button size='small' variant='outlined' onClick={copy}>
+      <Button size='small' onClick={copy}>
         {copy_state || 'Copy'}
       </Button>
     </div>
