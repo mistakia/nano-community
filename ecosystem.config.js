@@ -7,9 +7,13 @@ const SOPS_AGE_KEY_FILE = '/root/.config/sops/age/keys.txt'
 module.exports = {
   apps: [
     {
+      // The site and API. No file watch: watching the checkout restarted
+      // production on every git command run in it (`git status` writes
+      // .git/index.lock), dropping requests and the in-process cache. A deploy
+      // restarts it by name.
+      name: 'server',
       script: 'server.mjs',
-      watch: '.',
-      ignore_watch: ['build', 'static', 'test'],
+      watch: false,
       env_production: {
         NODE_ENV: 'production',
         SOPS_AGE_KEY_FILE
