@@ -11742,6 +11742,7 @@ __metadata:
     node-cron: "npm:^3.0.3"
     node-fetch: "npm:2.7.0"
     nostr-tools: "npm:^2.25.2"
+    on-headers: "npm:~1.0.2"
     p-queue: "npm:8.0.1"
     percentile: "npm:^1.6.0"
     pg: "npm:^8.13.1"
