@@ -1,6 +1,7 @@
 import debug from 'debug'
 
 import server from '#api/server.mjs'
+import { prefetch_daily_rollups } from '#api/nanodb-response-cache.mjs'
 import config from '#config'
 
 const { port } = config
@@ -18,6 +19,15 @@ const main = async () => {
   server.listen(port, '127.0.0.1', () =>
     logger(`API listening on 127.0.0.1:${port}`)
   )
+  if (config.nanodbAPI) {
+    prefetch_daily_rollups().then(
+      (results) =>
+        logger(
+          `prefetched daily rollups: ${results.map((result) => result.status).join(', ')}`
+        ),
+      logger
+    )
+  }
 }
 
 try {

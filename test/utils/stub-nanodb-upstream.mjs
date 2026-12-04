@@ -1,0 +1,38 @@
+import http from 'http'
+import zlib from 'zlib'
+
+export const sleep = (milliseconds) =>
+  new Promise((resolve) => setTimeout(resolve, milliseconds))
+
+// A stand-in for nanodb: each path answers with its configured status, JSON
+// body and delay, gzipped when the client asks, and counts its reads.
+export const start_stub_nanodb_upstream = async () => {
+  const routes = new Map()
+  const calls = new Map()
+  const server = http.createServer(async (req, res) => {
+    const { pathname } = new URL(req.url, 'http://stub')
+    calls.set(req.url, (calls.get(req.url) || 0) + 1)
+    const route = routes.get(pathname) || { status: 404, body: { error: 'x' } }
+    if (route.delay_milliseconds) await sleep(route.delay_milliseconds)
+    const json = Buffer.from(JSON.stringify(route.body))
+    res.statusCode = route.status
+    res.setHeader('Content-Type', route.content_type || 'application/json')
+    if (route.gzip !== false && /gzip/.test(req.headers['accept-encoding'])) {
+      res.setHeader('Content-Encoding', 'gzip')
+      res.end(zlib.gzipSync(json))
+    } else {
+      res.end(json)
+    }
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  return {
+    base_url: `http://127.0.0.1:${server.address().port}`,
+    set: (path, route) => routes.set(path, route),
+    calls: (url) => calls.get(url) || 0,
+    reset: () => {
+      routes.clear()
+      calls.clear()
+    },
+    close: () => new Promise((resolve) => server.close(resolve))
+  }
+}
