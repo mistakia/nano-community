@@ -5,7 +5,7 @@ export const sleep = (milliseconds) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds))
 
 // A stand-in for nanodb: each path answers with its configured status, JSON
-// body and delay, gzipped when the client asks, and counts its reads.
+// body, delay and body delay, gzipped when the client asks, and counts its reads.
 export const start_stub_nanodb_upstream = async () => {
   const routes = new Map()
   const calls = new Map()
@@ -17,12 +17,17 @@ export const start_stub_nanodb_upstream = async () => {
     const json = Buffer.from(JSON.stringify(route.body))
     res.statusCode = route.status
     res.setHeader('Content-Type', route.content_type || 'application/json')
+    let body = json
     if (route.gzip !== false && /gzip/.test(req.headers['accept-encoding'])) {
       res.setHeader('Content-Encoding', 'gzip')
-      res.end(zlib.gzipSync(json))
-    } else {
-      res.end(json)
+      body = zlib.gzipSync(json)
     }
+    // A slow link: headers at once, the body later.
+    if (route.body_delay_milliseconds) {
+      res.flushHeaders()
+      await sleep(route.body_delay_milliseconds)
+    }
+    if (!res.destroyed) res.end(body)
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   return {

@@ -317,6 +317,55 @@ describe('nanodb response cache', function () {
     expect(nanodb_cache.key_count()).to.equal(1)
   })
 
+  it('refreshes a held entry while the cache is full', async () => {
+    nanodb_cache = create_cache({ max_keys: 1 })
+    upstream.set('/ledger/daily', { status: 200, body: { day: 1 } })
+    await nanodb_cache.fetch_nanodb_response({ path: '/ledger/daily' })
+    upstream.set('/ledger/daily', { status: 200, body: { day: 2 } })
+    advance_seconds(3601)
+    await nanodb_cache.fetch_nanodb_response({ path: '/ledger/daily' })
+    await sleep(50)
+    const refreshed = await nanodb_cache.fetch_nanodb_response({
+      path: '/ledger/daily'
+    })
+    expect(refreshed.cache_state).to.equal('fresh')
+    expect(await read_body(refreshed)).to.deep.equal({ day: 2 })
+  })
+
+  it('refreshes at most once per retry interval after a 4xx', async () => {
+    const path = `/accounts/${ACCOUNT}/stats`
+    upstream.set(path, { status: 200, body: { blocks: 1 } })
+    await nanodb_cache.fetch_nanodb_response({ path })
+    upstream.set(path, { status: 404, body: { error: 'gone' } })
+    advance_seconds(61)
+    for (let index = 0; index < 5; index++) {
+      const result = await nanodb_cache.fetch_nanodb_response({ path })
+      expect(result.cache_state).to.equal('stale')
+      await sleep(20)
+    }
+    expect(upstream.calls(path)).to.equal(2)
+    advance_seconds(30)
+    await nanodb_cache.fetch_nanodb_response({ path })
+    await sleep(20)
+    expect(upstream.calls(path)).to.equal(3)
+  })
+
+  it('holds one deadline across headers and a slow body', async () => {
+    nanodb_cache = create_cache({ timeout_milliseconds: 200 })
+    upstream.set('/ledger/daily', {
+      status: 200,
+      body: { day: 1 },
+      delay_milliseconds: 120,
+      body_delay_milliseconds: 150
+    })
+    const started_at = Date.now()
+    const result = await nanodb_cache.fetch_nanodb_response({
+      path: '/ledger/daily'
+    })
+    expect(result.status).to.equal(502)
+    expect(Date.now() - started_at).to.be.below(260)
+  })
+
   it('stores the upstream gzip bytes as they arrived', async () => {
     upstream.set('/ledger/daily', { status: 200, body: { day: 1 } })
     const result = await nanodb_cache.fetch_nanodb_response({

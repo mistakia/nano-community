@@ -108,12 +108,16 @@ export function create_nanodb_response_cache({
 
   // One upstream read. Resolves, never rejects, to { kind, ... }:
   // 'ok' (2xx JSON), 'client_error' (4xx) or 'failure' (anything else).
+  // One deadline covers headers and body: node-fetch's own `timeout` restarts
+  // for the body, which would double it.
   const fetch_upstream = async (url) => {
     const started_at = now()
+    const controller = new AbortController()
+    const deadline = setTimeout(() => controller.abort(), timeout_milliseconds)
     try {
       const response = await fetch(url, {
         compress: false,
-        timeout: timeout_milliseconds,
+        signal: controller.signal,
         headers: { 'Accept-Encoding': 'gzip' }
       })
       const body_buffer = await response.buffer()
@@ -153,6 +157,8 @@ export function create_nanodb_response_cache({
         message: error.message,
         upstream_milliseconds: now() - started_at
       }
+    } finally {
+      clearTimeout(deadline)
     }
   }
 
@@ -171,10 +177,19 @@ export function create_nanodb_response_cache({
       last_failure_message: null,
       last_refresh_attempt_at: now()
     }
+    const ttl_seconds = policy.stale_seconds * 2
+    // A held entry is refreshed in place: node-cache refuses even an
+    // overwrite once it holds max_keys.
+    const existing = entries.get(key)
+    if (existing) {
+      Object.assign(existing, entry)
+      entries.ttl(key, ttl_seconds)
+      return existing
+    }
     try {
-      entries.set(key, entry, policy.stale_seconds * 2)
+      entries.set(key, entry, ttl_seconds)
     } catch (error) {
-      // Past max_keys the read is served but not kept.
+      // Past max_keys a new read is served but not kept.
       logger(`not caching ${key}: ${error.message}`)
     }
     return entry
@@ -190,7 +205,6 @@ export function create_nanodb_response_cache({
     if (previous) previous.last_refresh_attempt_at = now()
 
     const promise = fetch_upstream(url).then((upstream) => {
-      fills_in_flight.delete(key)
       if (upstream.kind === 'ok') {
         return { upstream, entry: store_entry({ key, policy, upstream }) }
       }
@@ -204,8 +218,11 @@ export function create_nanodb_response_cache({
       }
       return { upstream, entry: null }
     })
-    fills_in_flight.set(key, promise)
-    return promise
+    // finally runs before any caller sees the result, so a caller that comes
+    // back on settling never finds the finished fill still in flight.
+    const tracked = promise.finally(() => fills_in_flight.delete(key))
+    fills_in_flight.set(key, tracked)
+    return tracked
   }
 
   const result_from_entry = ({
@@ -274,13 +291,34 @@ export function create_nanodb_response_cache({
       })
     }
 
+    // At most one refresh per refresh_retry_seconds per key, so a failing or
+    // 4xx-answering nanodb is not read back to back.
+    const retry_due =
+      entry &&
+      now() - entry.last_refresh_attempt_at >= refresh_retry_seconds * 1000
+
     if (entry && age_seconds <= policy.stale_seconds) {
-      const retry_due =
-        now() - entry.last_refresh_attempt_at >= refresh_retry_seconds * 1000
-      if (!entry.last_failure_at || retry_due) fill({ key, policy, url })
+      if (retry_due) {
+        fill({ key, policy, url }).catch((error) =>
+          logger(`background refresh of ${key}: ${error.message}`)
+        )
+      }
       return result_from_entry({
         entry,
         cache_state: entry.last_failure_at ? 'stale_after_error' : 'stale',
+        upstream_milliseconds: 0
+      })
+    }
+
+    if (
+      entry &&
+      entry.last_failure_at &&
+      !retry_due &&
+      !fills_in_flight.has(key)
+    ) {
+      return result_from_entry({
+        entry,
+        cache_state: 'stale_after_error',
         upstream_milliseconds: 0
       })
     }

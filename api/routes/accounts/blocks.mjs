@@ -40,7 +40,8 @@ router.get('/:type/summary', async (req, res) => {
       query: { limit: String(limit), offset: String(offset) }
     })
     if (result.status < 200 || result.status >= 300) {
-      return send_nanodb_response(req, res, result)
+      await send_nanodb_response(req, res, result)
+      return
     }
     set_nanodb_server_timing(res, result)
     const data = await read_nanodb_json(result)
