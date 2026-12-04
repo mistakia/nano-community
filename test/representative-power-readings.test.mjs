@@ -5,7 +5,7 @@ import { hash_signed_message } from 'nano-signed-message'
 
 import server from '#api/server.mjs'
 import db from '#db'
-import { loadRepresentatives } from '#api/routes/representatives/index.mjs'
+import { loadRepresentatives } from '#api/routes/representatives/representatives-list.mjs'
 import {
   load_representative_hardware_reports,
   load_representative_power_readings

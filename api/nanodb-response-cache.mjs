@@ -92,6 +92,7 @@ export function create_nanodb_response_cache({
   base_url,
   timeout_milliseconds = 90000,
   max_keys = 2000,
+  max_bytes = 256 * 1024 * 1024,
   refresh_retry_seconds = 30,
   now = Date.now
 }) {
@@ -103,6 +104,12 @@ export function create_nanodb_response_cache({
     checkperiod: 600
   })
   const fills_in_flight = new Map()
+  // Summed on admission only: at most max_keys entries, so the walk is cheap.
+  const held_bytes = () =>
+    Object.values(entries.mget(entries.keys())).reduce(
+      (sum, entry) => sum + entry.body_buffer.length,
+      0
+    )
   const resolve_base_url = () =>
     typeof base_url === 'function' ? base_url() : base_url
 
@@ -186,10 +193,14 @@ export function create_nanodb_response_cache({
       entries.ttl(key, ttl_seconds)
       return existing
     }
+    // Past max_keys or max_bytes a new read is served but not kept.
+    if (held_bytes() + entry.body_buffer.length > max_bytes) {
+      logger(`not caching ${key}: cache holds max_bytes`)
+      return entry
+    }
     try {
       entries.set(key, entry, ttl_seconds)
     } catch (error) {
-      // Past max_keys a new read is served but not kept.
       logger(`not caching ${key}: ${error.message}`)
     }
     return entry

@@ -317,6 +317,27 @@ describe('nanodb response cache', function () {
     expect(nanodb_cache.key_count()).to.equal(1)
   })
 
+  it('serves past max_bytes without keeping the new entry', async () => {
+    upstream.set('/ledger/daily', { status: 200, body: { day: 1 } })
+    upstream.set('/price_history', { status: 200, body: { price: 1 } })
+    nanodb_cache = create_cache({ max_bytes: 1 })
+    const first = await nanodb_cache.fetch_nanodb_response({
+      path: '/ledger/daily'
+    })
+    expect(await read_body(first)).to.deep.equal({ day: 1 })
+    expect(nanodb_cache.key_count()).to.equal(0)
+
+    const held_size = first.body_buffer.length
+    nanodb_cache = create_cache({ max_bytes: held_size + 1 })
+    await nanodb_cache.fetch_nanodb_response({ path: '/ledger/daily' })
+    const overflow = await nanodb_cache.fetch_nanodb_response({
+      path: '/price_history'
+    })
+    expect(overflow.status).to.equal(200)
+    expect(await read_body(overflow)).to.deep.equal({ price: 1 })
+    expect(nanodb_cache.key_count()).to.equal(1)
+  })
+
   it('refreshes a held entry while the cache is full', async () => {
     nanodb_cache = create_cache({ max_keys: 1 })
     upstream.set('/ledger/daily', { status: 200, body: { day: 1 } })

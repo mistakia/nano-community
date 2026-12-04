@@ -67,14 +67,13 @@ module.exports = {
     user_agent: 'linux:nano.community-subreddit-import:v1 (by /u/username)'
   },
 
-  nanodb_api: '',
-  nanodb_api_experimental: '',
-  trusted_addresses: [],
-  rpc_addresses: [],
+  nanodbAPI: '',
+  nanodbAPI_experimental: '',
+  trustedAddresses: [],
+  rpcAddresses: [],
 
   // Spool, saved detector state and cached inputs of network-observer.mjs.
-  // Keep it outside the checkout: the site server's pm2 file watch restarts
-  // it on any write inside.
+  // Keep it outside the checkout, so runtime state never mixes with source.
   network_observer_data_directory: '/var/lib/nano-community/network-observer',
 
   // Network event subscriptions: the network-event-delivery worker and the

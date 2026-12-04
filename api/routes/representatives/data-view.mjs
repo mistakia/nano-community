@@ -1,7 +1,8 @@
 import express from 'express'
 import BigNumber from 'bignumber.js'
 
-import cache from '#api/cache.mjs'
+import { representatives_list } from './representatives-list.mjs'
+import { weight_summary } from '#api/routes/weight.mjs'
 import {
   get_representative_value,
   REPRESENTATIVE_COLUMN_IDS,
@@ -187,11 +188,7 @@ router.post('/', async (req, res) => {
     const { table_state = {} } = req.body
     const { where, sort, offset = 0, limit = 1000 } = table_state
 
-    let representatives = cache.get('representatives')
-    if (!representatives) {
-      const { loadRepresentatives } = await import('./index.mjs')
-      representatives = await loadRepresentatives()
-    }
+    const representatives = await representatives_list.get()
 
     // Compute total_weight for weight percentage calculation
     let total_weight = BigNumber(0)
@@ -201,8 +198,8 @@ router.post('/', async (req, res) => {
       }
     }
 
-    // Get quorum_total from weight cache if available
-    const weight_data = cache.get('weight')
+    // Get quorum_total from the weight summary if one is held
+    const weight_data = weight_summary.peek()
     let quorum_total = null
     if (weight_data) {
       const online = weight_data.onlineWeight

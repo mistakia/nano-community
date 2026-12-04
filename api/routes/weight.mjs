@@ -1,6 +1,9 @@
 import express from 'express'
 import dayjs from 'dayjs'
 
+import db from '#db'
+import { create_refreshed_value } from '#api/refreshed-value.mjs'
+
 import { VOTING_WEIGHT_SELECT_SQL } from '#libs-server/epoch-response-columns.mjs'
 
 const router = express.Router()
@@ -27,33 +30,42 @@ const summary = (arr) => {
   }
 }
 
+const load_weight_summary = async () => {
+  const weights = await db('voting_weight')
+    .where('observed_at', '>', dayjs().subtract(15, 'minutes').toDate())
+    .orderBy('observed_at', 'asc')
+
+  const onlineWeight = []
+  const trendedWeight = []
+
+  for (let i = 0; i < weights.length; i++) {
+    const item = weights[i]
+    onlineWeight.push(item.online_stake_total)
+    trendedWeight.push(item.trended_stake_total)
+  }
+
+  return {
+    onlineWeight: summary(onlineWeight),
+    trendedWeight: summary(trendedWeight)
+  }
+}
+
+// Shared read-only by every request; see refreshed-value.mjs.
+export const weight_summary = create_refreshed_value({
+  name: 'weight',
+  load: load_weight_summary,
+  refresh_seconds: 60,
+  max_age_seconds: 180
+})
+
+if (process.env.NODE_ENV !== 'test') {
+  weight_summary.start()
+}
+
 router.get('/', async (req, res) => {
-  const { logger, cache, db } = req.app.locals
+  const { logger } = req.app.locals
   try {
-    const cachedWeight = cache.get('weight')
-    if (cachedWeight) {
-      return res.status(200).send(cachedWeight)
-    }
-
-    const weights = await db('voting_weight')
-      .where('observed_at', '>', dayjs().subtract(15, 'minutes').toDate())
-      .orderBy('observed_at', 'asc')
-
-    const onlineWeight = []
-    const trendedWeight = []
-
-    for (let i = 0; i < weights.length; i++) {
-      const item = weights[i]
-      onlineWeight.push(item.online_stake_total)
-      trendedWeight.push(item.trended_stake_total)
-    }
-
-    const weight = {
-      onlineWeight: summary(onlineWeight),
-      trendedWeight: summary(trendedWeight)
-    }
-
-    cache.set('weight', weight, 60)
+    const weight = await weight_summary.get()
     res.status(200).send(weight)
   } catch (error) {
     logger(error)
