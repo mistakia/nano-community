@@ -1,13 +1,16 @@
 import express from 'express'
 
-import { request } from '#common'
-import config from '#config'
+import {
+  fetch_nanodb_response,
+  read_nanodb_json,
+  send_nanodb_response,
+  set_nanodb_server_timing
+} from '#api/nanodb-response-cache.mjs'
 
-const { nanodbAPI } = config
 const router = express.Router({ mergeParams: true })
 
 router.get('/?', async (req, res) => {
-  const { logger, cache, db } = req.app.locals
+  const { logger, db } = req.app.locals
   try {
     const { address } = req.params
 
@@ -20,14 +23,15 @@ router.get('/?', async (req, res) => {
       return res.status(401).send({ error: 'invalid address' })
     }
 
-    const cacheKey = `/account/${address}/open`
-    const cachedValue = cache.get(cacheKey)
-    if (cachedValue) {
-      return res.status(200).send(cachedValue)
+    const result = await fetch_nanodb_response({
+      path: `/accounts/${address}/open`
+    })
+    if (result.status < 200 || result.status >= 300) {
+      await send_nanodb_response(req, res, result)
+      return
     }
-
-    const url = `${nanodbAPI}/accounts/${address}/open`
-    const data = await request({ url })
+    set_nanodb_server_timing(res, result)
+    const data = await read_nanodb_json(result)
     const fundingAddress = data.funding_account
     if (!fundingAddress) {
       return res.send(data)
@@ -37,7 +41,6 @@ router.get('/?', async (req, res) => {
       .select('alias')
       .where('account', fundingAddress)
     data.funding_alias = rows.length ? rows[0].alias : null
-    cache.set(cacheKey, data, 300)
     res.send(data)
   } catch (error) {
     logger(error)

@@ -1,9 +1,12 @@
 import express from 'express'
 
-import { request } from '#common'
-import config from '#config'
+import {
+  fetch_nanodb_response,
+  read_nanodb_json,
+  send_nanodb_response,
+  set_nanodb_server_timing
+} from '#api/nanodb-response-cache.mjs'
 
-const { nanodbAPI } = config
 const router = express.Router({ mergeParams: true })
 
 router.get('/:type/summary', async (req, res) => {
@@ -32,8 +35,16 @@ router.get('/:type/summary', async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit || 100, 0), 100)
     const offset = parseInt(req.query.offset, 0) || 0
 
-    const url = `${nanodbAPI}/accounts/${address}/blocks/${type}/summary?limit=${limit}&offset=${offset}`
-    const data = await request({ url })
+    const result = await fetch_nanodb_response({
+      path: `/accounts/${address}/blocks/${type}/summary`,
+      query: { limit: String(limit), offset: String(offset) }
+    })
+    if (result.status < 200 || result.status >= 300) {
+      await send_nanodb_response(req, res, result)
+      return
+    }
+    set_nanodb_server_timing(res, result)
+    const data = await read_nanodb_json(result)
     const addresses = data.map((d) => d.destination_account)
     const rows = await db('accounts')
       .select('account', 'alias')
