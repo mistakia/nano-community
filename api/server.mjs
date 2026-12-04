@@ -16,6 +16,7 @@ import cors from 'cors'
 import favicon from 'express-favicon'
 import robots from 'express-robots-txt'
 import { slowDown } from 'express-slow-down'
+import on_headers from 'on-headers'
 
 import config from '#config'
 import * as routes from '#api/routes/index.mjs'
@@ -24,6 +25,7 @@ import db from '#db'
 import { setupCron } from '#api/cron.mjs'
 import serve_client from '#api/serve-client.mjs'
 import visitor_address from '#api/visitor-address.mjs'
+import { create_network_read_limiter } from '#api/rate-limit.mjs'
 import {
   receive_email_events,
   redact_logged_url
@@ -53,18 +55,6 @@ const siteEventsLimiter = slowDown({
   delayMs: (hits, req) => (hits - req.slowDown.limit) * 500,
   maxDelayMs: 20000
 })
-// Separate instance for the public network reads, so an abusive poller is
-// slowed without touching auth or site events. A poller at the documented
-// once a minute sends 10 requests per window, far below the limit.
-const networkReadLimiter = slowDown({
-  keyGenerator: visitor_address,
-  // the network API suites read the routes many times in one run
-  skip: () => process.env.NODE_ENV === 'test',
-  windowMs: 10 * 60 * 1000,
-  delayAfter: 120,
-  delayMs: (hits, req) => (hits - req.slowDown.limit) * 500,
-  maxDelayMs: 20000
-})
 
 // Stricter instance for the subscription routes that send email or reach
 // out to a webhook: create, confirmation re-send, manage-link recovery and
@@ -78,6 +68,8 @@ const subscriptionSendLimiter = slowDown({
   maxDelayMs: 20000
 })
 
+const network_read_limiter = create_network_read_limiter({ skip_in_test: true })
+
 const api = express()
 
 api.locals.db = db
@@ -87,7 +79,30 @@ api.locals.cache = cache
 morgan.token('remote-addr', (req) => visitor_address(req))
 // The unsubscribe URL carries its token in the query string.
 morgan.token('url', (req) => redact_logged_url(req.originalUrl || req.url))
-api.use(morganDebug('api', 'combined'))
+// The combined format plus the response time in milliseconds, so a slow read
+// can be placed at the origin or before it.
+api.use(
+  morganDebug(
+    'api',
+    ':remote-addr - :remote-user [:date[clf]] ":method :url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent" :response-time'
+  )
+)
+
+// Every API response carries its time in Express as Server-Timing `app`,
+// after any entry a route set (the nanodb cache sets `nanodb`).
+api.use('/api', (req, res, next) => {
+  const started_at = process.hrtime.bigint()
+  on_headers(res, () => {
+    const app_milliseconds = Number(process.hrtime.bigint() - started_at) / 1e6
+    const app_entry = `app;dur=${app_milliseconds.toFixed(1)}`
+    const existing = res.getHeader('Server-Timing')
+    res.setHeader(
+      'Server-Timing',
+      existing ? [existing, app_entry].flat().join(', ') : app_entry
+    )
+  })
+  next()
+})
 
 api.enable('etag')
 api.disable('x-powered-by')
@@ -158,7 +173,7 @@ api.patch(
   '/api/network/subscriptions/:network_event_subscription_id',
   subscriptionSendLimiter
 )
-api.use('/api/network', networkReadLimiter, routes.network)
+api.use('/api/network', network_read_limiter, routes.network)
 api.use('/api/github', routes.github)
 api.use('/api/auth', speedLimiter, routes.auth)
 api.use('/api/accounts', routes.accounts)

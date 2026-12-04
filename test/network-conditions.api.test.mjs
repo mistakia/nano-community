@@ -98,6 +98,11 @@ describe('API /network/conditions', () => {
     ])
   })
 
+  it('reports its time in Express as Server-Timing', async () => {
+    const response = await get_conditions()
+    expect(response.headers['server-timing']).to.match(/^app;dur=\d+\.\d$/)
+  })
+
   it('filters by representative', async () => {
     const for_rep_b = await get_conditions({ representative_account: REP_B })
     expect(for_rep_b.body.network_conditions).to.deep.equal([])

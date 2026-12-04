@@ -13,6 +13,22 @@ nano.community watches the Nano network and records what changes about represent
 
 Both are free, need no key and cache for 60 seconds. Poll no more than once a minute, and send a User-Agent that names your app, such as `my-wallet-alerts/1.2`.
 
+## Rate Limit
+
+Every route under `/api/network` shares one budget of 120 reads per 10 minutes per address. Past it, reads are never refused, only slowed: each one waits 500 ms longer than the one before, up to 20 seconds. The budget resets 10 minutes after your first read in the window.
+
+Every response tells you where you stand:
+
+```
+RateLimit-Policy: 120;w=600
+RateLimit: limit=120, remaining=87, reset=412
+```
+
+- `remaining` counts the reads left before slowing begins, not before a refusal. At 0, your reads are being delayed.
+- `reset` is the number of seconds until the window ends and the budget returns to 120.
+
+A poller at once a minute uses 10 reads per window. If `remaining` falls toward 0, read less often or page with a larger `limit`.
+
 ## Event Shape
 
 ```json
@@ -388,6 +404,7 @@ Changes are listed in the Changelog below.
 
 ## Changelog
 
+- 2026-12-04: Documented the read budget, and every `/api/network` response now carries `RateLimit` and `RateLimit-Policy` headers.
 - 2026-12-03: Account email limits survive a deleted subscription, and one visitor can ask for at most 20 account emails a day. A linked key's revocation takes effect at once for signed subscription requests.
 - 2026-12-03: A timed pause is requested with `pause_hours` (1 to 24), and the server sets `pause_ends_at` from its own clock. A request that sends `pause_ends_at` is refused.
 - 2026-12-02: Added network event subscriptions with email and signed webhook delivery, the Atom and JSON feeds, the subscription API and signed creation for bots.
