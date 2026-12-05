@@ -165,7 +165,10 @@ describe('network observer crawler', () => {
       }
     }
     const hash_root_pair = { block_hash: 'a'.repeat(64), root: 'b'.repeat(64) }
-    const crawl = await crawl_representative_peers({ node, hash_root_pair })
+    const crawl = await crawl_representative_peers({
+      node,
+      hash_root_pairs: [hash_root_pair]
+    })
     expect(requests.map((request) => request.hash_root_pairs)).to.deep.equal([
       [hash_root_pair],
       [hash_root_pair]

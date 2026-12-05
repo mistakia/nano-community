@@ -122,7 +122,7 @@ A condition is open while it has a `began` row and no `ended` row with the same 
 | `node_hosts_multiple_representatives`    | condition  | info                                        | One node votes for more than one representative.                  |
 | `representative_peer_address_changed`    | occurrence | info                                        | The representative moved to a new address.                        |
 | `representative_node_changed`            | occurrence | info                                        | The representative moved to a new node.                           |
-| `block_fork_detected`                    | occurrence | warning                                     | Two blocks were published for the same root.                      |
+| `block_fork_detected`                    | occurrence | warning                                     | Two valid blocks were seen for the same root.                     |
 | `representative_votes_conflicting`       | occurrence | warning, critical when both votes are final | A representative voted for two blocks on the same root.           |
 
 ## Evidence Fields
@@ -200,14 +200,15 @@ Each type writes these fields to `evidence`. Times are Unix seconds unless the n
 
 ### `block_fork_detected`
 
-- `root`: The root both blocks were published for.
+- `root`: The root both blocks share.
 - `block_hash`: The block that forked the root.
 - `prior_block_hashes`: Blocks already seen on the root.
 - `account`: The account of the forking block.
 - `previous`: The previous block named by the forking block.
 - `representative`: The representative named by the forking block.
 - `is_epoch`: True when the forking block is an epoch block.
-- `peer_port`: The port of the peer that published it.
+- `block_source`: How the forking block was seen: 'published' by a peer, or 'requested' by hash from a peer to resolve the root of a voted block.
+- `peer_port`: The port of the peer that published or returned it.
 - `received_at_ms`: When the block was received.
 
 ### `representative_votes_conflicting`
@@ -404,6 +405,7 @@ Changes are listed in the Changelog below.
 
 ## Changelog
 
+- 2026-12-05: `block_fork_detected` adds `block_source`. The observer now also fetches by hash the blocks principal representatives vote for, so a fork can be found on a block no peer published to it. `peer_address` and `peer_port` then name the peer that returned the block. `representative_votes_conflicting` now covers votes for such blocks too.
 - 2026-12-04: Documented the read budget, and every `/api/network` response now carries `RateLimit` and `RateLimit-Policy` headers.
 - 2026-12-03: Account email limits survive a deleted subscription, and one visitor can ask for at most 20 account emails a day. A linked key's revocation takes effect at once for signed subscription requests.
 - 2026-12-03: A timed pause is requested with `pause_hours` (1 to 24), and the server sets `pause_ends_at` from its own clock. A request that sends `pause_ends_at` is refused.

@@ -128,12 +128,12 @@ export const evaluate_peer_hosting = ({
   return network_events
 }
 
-// Sends one confirm_req for the pair to every handshaken peer at once and
+// Sends one confirm_req for the pairs to every handshaken peer at once and
 // returns each peer's reply: { peer_node_id, peer_address, requested_at_ms,
-// votes }, where votes are that peer's direct votes for the pair.
+// votes }, where votes are that peer's direct votes for a requested hash.
 export const crawl_representative_peers = async ({
   node,
-  hash_root_pair,
+  hash_root_pairs,
   timeout_ms = 5000
 }) => {
   const peers = node.get_peers()
@@ -142,7 +142,7 @@ export const crawl_representative_peers = async ({
       try {
         const { requested_at_ms, votes } = await node.request_votes_from_peer({
           peer_node_id,
-          hash_root_pairs: [hash_root_pair],
+          hash_root_pairs,
           timeout_ms
         })
         return { peer_node_id, peer_address, requested_at_ms, votes }
