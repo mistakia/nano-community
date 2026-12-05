@@ -173,6 +173,17 @@ const main = async () => {
     }
   }
 
+  // Starts the fetches that are due. Called on every principal vote and each
+  // second, since a fetch waits a few seconds after the hash's first vote.
+  const drain_root_resolution = () =>
+    drain_root_resolution_queue({
+      state: root_resolution,
+      node,
+      fork_index,
+      vote_conflicts,
+      on_network_events: emit_and_queue_fork_probes
+    })
+
   // Account -> the same string, so a lookup also interns the account for the
   // minority-vote voter sets.
   const principal_accounts = () =>
@@ -244,13 +255,7 @@ const main = async () => {
       fork_index,
       vote
     })
-    drain_root_resolution_queue({
-      state: root_resolution,
-      node,
-      fork_index,
-      vote_conflicts,
-      on_network_events: emit_and_queue_fork_probes
-    })
+    drain_root_resolution()
   })
 
   node.on('block', (block) => {
@@ -460,6 +465,7 @@ const main = async () => {
 
   const timers = [
     every(MINUTE_MS, run_minute),
+    every(1000, async () => drain_root_resolution()),
     every(CRAWLER_ROUND_MINUTES * MINUTE_MS, run_crawl),
     every(HEARTBEAT_MINUTES * MINUTE_MS, send_heartbeat),
     every(PRINCIPAL_REFRESH_MINUTES * MINUTE_MS, refresh_principal_set)

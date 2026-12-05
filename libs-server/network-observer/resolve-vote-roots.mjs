@@ -14,6 +14,16 @@ import {
 export const ROOT_RESOLUTION_MAXIMUM_IN_FLIGHT = 64
 export const ROOT_RESOLUTION_QUEUE_MAXIMUM = 20000
 
+// A block reaches most peers a few seconds after the first vote for it, so a
+// fetch waits this long: asked at once on mainnet 2026-12-05, 11% of hashes
+// came back empty or timed out, and asked 5 s later none did.
+export const ROOT_RESOLUTION_FETCH_DELAY_MS = 5000
+
+// At most this many fetches start per second across all peers, the rate the
+// 2026-11-18 mainnet stress probe ran without degradation. Each node serves
+// up to 500 a second, and the fetches are spread over about 90 peers.
+export const ROOT_RESOLUTION_MAXIMUM_FETCHES_PER_SECOND = 150
+
 // Held votes and attempted hashes live as long as the conflict detector keeps
 // a vote, since a replayed vote older than that could never conflict.
 const RETENTION_MS = VOTE_CONFLICT_RETENTION_MS
@@ -22,14 +32,15 @@ const RETENTION_MS = VOTE_CONFLICT_RETENTION_MS
 //                     keyed as the conflict detector dedups, so a hash holds at
 //                     most one vote per principal and timestamp
 // requested_at_ms     hash -> when its fetch started; a hash is fetched once
-// queued_hashes       hashes waiting for a fetch, in arrival order; when full
-//                     the oldest is dropped, since its votes are the nearest
-//                     to expiring
+// queued_hashes       hash -> its first vote's received_at_ms, in arrival
+//                     order; when full the oldest is dropped, since its votes
+//                     are the nearest to expiring
 // in_flight_hashes    hashes being fetched
 export const create_root_resolution_state = () => ({
   held_votes_by_hash: new Map(),
   requested_at_ms: new Map(),
-  queued_hashes: new Set(),
+  queued_hashes: new Map(),
+  fetch_window: { started_at_ms: 0, fetch_count: 0 },
   in_flight_hashes: new Set(),
   latencies_ms: [],
   counts: {
@@ -74,10 +85,10 @@ export const record_vote_for_root_resolution = ({
       if (state.queued_hashes.size >= ROOT_RESOLUTION_QUEUE_MAXIMUM) {
         drop_queued_hash({
           state,
-          block_hash: state.queued_hashes.values().next().value
+          block_hash: state.queued_hashes.keys().next().value
         })
       }
-      state.queued_hashes.add(block_hash)
+      state.queued_hashes.set(block_hash, vote.received_at_ms)
     }
     hold_vote({ state, block_hash, vote })
   }
@@ -129,24 +140,46 @@ const complete_fetch = ({
   return network_events
 }
 
-// Starts fetches for queued hashes up to the in-flight cap. Each completed
-// fetch hands its network events to on_network_events and drains again, so
-// call this after recording votes; it never needs awaiting.
+// Takes a fetch slot in the current one-second window, or returns false when
+// the window is spent.
+const take_fetch_slot = ({ state, now_ms }) => {
+  const { fetch_window } = state
+  if (now_ms - fetch_window.started_at_ms >= 1000) {
+    fetch_window.started_at_ms = now_ms
+    fetch_window.fetch_count = 0
+  }
+  if (fetch_window.fetch_count >= ROOT_RESOLUTION_MAXIMUM_FETCHES_PER_SECOND)
+    return false
+  fetch_window.fetch_count += 1
+  return true
+}
+
+// Starts fetches for queued hashes whose first vote is at least
+// ROOT_RESOLUTION_FETCH_DELAY_MS old, up to the in-flight cap and the
+// per-second rate. Each completed fetch hands its network events to
+// on_network_events and drains again. Call it after recording votes and on a
+// timer, so a due hash starts even when no vote arrives; it never needs
+// awaiting.
 export const drain_root_resolution_queue = ({
   state,
   node,
   fork_index,
   vote_conflicts,
-  on_network_events
+  on_network_events,
+  now_ms = Date.now()
 }) => {
   while (
     state.queued_hashes.size &&
     state.in_flight_hashes.size < ROOT_RESOLUTION_MAXIMUM_IN_FLIGHT
   ) {
-    const block_hash = state.queued_hashes.values().next().value
+    const [block_hash, queued_at_ms] = state.queued_hashes
+      .entries()
+      .next().value
+    if (now_ms - queued_at_ms < ROOT_RESOLUTION_FETCH_DELAY_MS) break
+    if (!take_fetch_slot({ state, now_ms })) break
     state.queued_hashes.delete(block_hash)
     state.in_flight_hashes.add(block_hash)
-    state.requested_at_ms.set(block_hash, Date.now())
+    state.requested_at_ms.set(block_hash, now_ms)
     state.counts.requested_count += 1
 
     node

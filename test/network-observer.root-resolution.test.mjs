@@ -8,6 +8,8 @@ import {
 } from '#libs-server/network-observer/index-block-forks.mjs'
 import { create_vote_conflict_state } from '#libs-server/network-observer/detect-representative-votes-conflicting.mjs'
 import {
+  ROOT_RESOLUTION_FETCH_DELAY_MS,
+  ROOT_RESOLUTION_MAXIMUM_FETCHES_PER_SECOND,
   ROOT_RESOLUTION_QUEUE_MAXIMUM,
   create_root_resolution_state,
   record_vote_for_root_resolution,
@@ -73,20 +75,27 @@ const create_harness = () => {
     node: create_stub_node(),
     network_events: []
   }
-  harness.record = (vote) => {
-    record_vote_for_root_resolution({
-      state: harness.state,
-      fork_index: harness.fork_index,
-      vote
-    })
+  harness.drain = (now_ms) =>
     drain_root_resolution_queue({
       state: harness.state,
       node: harness.node,
       fork_index: harness.fork_index,
       vote_conflicts: harness.vote_conflicts,
       on_network_events: (network_events) =>
-        harness.network_events.push(...network_events)
+        harness.network_events.push(...network_events),
+      now_ms
     })
+  // Records a vote, then drains once the fetch delay has passed.
+  harness.record = (
+    vote,
+    { drain_at_ms = vote.received_at_ms + ROOT_RESOLUTION_FETCH_DELAY_MS } = {}
+  ) => {
+    record_vote_for_root_resolution({
+      state: harness.state,
+      fork_index: harness.fork_index,
+      vote
+    })
+    harness.drain(drain_at_ms)
   }
   return harness
 }
@@ -187,6 +196,58 @@ describe('network observer root resolution', () => {
     expect(harness.state.queued_hashes.has(oldest_queued)).to.equal(false)
     expect(harness.state.held_votes_by_hash.has(oldest_queued)).to.equal(false)
     expect(harness.state.queued_hashes.has(newest)).to.equal(true)
+  })
+
+  it('waits the fetch delay after the first vote before fetching', () => {
+    const harness = create_harness()
+    const vote = build_vote({ block_hashes: [HASH_ONE] })
+    harness.record(vote, {
+      drain_at_ms: vote.received_at_ms + ROOT_RESOLUTION_FETCH_DELAY_MS - 1
+    })
+    expect(harness.node.requests.size).to.equal(0)
+    expect(harness.state.queued_hashes.size).to.equal(1)
+
+    harness.drain(vote.received_at_ms + ROOT_RESOLUTION_FETCH_DELAY_MS)
+    expect([...harness.node.requests.keys()]).to.deep.equal([HASH_ONE])
+  })
+
+  it('starts at most the per-second fetch rate within one second', async () => {
+    const state = create_root_resolution_state()
+    const fork_index = create_fork_index()
+    let request_count = 0
+    // A node that answers at once, so the in-flight cap never binds.
+    const node = {
+      request_block: async () => {
+        request_count += 1
+        return null
+      }
+    }
+    const queued_at_ms = Date.now() - 10 * ROOT_RESOLUTION_FETCH_DELAY_MS
+    for (let index = 0; index < 300; index++) {
+      record_vote_for_root_resolution({
+        state,
+        fork_index,
+        vote: build_vote({
+          block_hashes: [index.toString(16).padStart(64, '0')],
+          offset_ms: queued_at_ms - START_MS
+        })
+      })
+    }
+    drain_root_resolution_queue({
+      state,
+      node,
+      fork_index,
+      vote_conflicts: create_vote_conflict_state(),
+      on_network_events: () => {}
+    })
+    for (let tick = 0; tick < 20; tick++) {
+      await new Promise((resolve) => setImmediate(resolve))
+    }
+
+    expect(request_count).to.equal(ROOT_RESOLUTION_MAXIMUM_FETCHES_PER_SECOND)
+    expect(state.queued_hashes.size).to.equal(
+      300 - ROOT_RESOLUTION_MAXIMUM_FETCHES_PER_SECOND
+    )
   })
 
   it('skips hashes whose root is already known', () => {

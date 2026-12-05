@@ -7,6 +7,7 @@ import {
   record_final_vote
 } from '#libs-server/network-observer/index-block-forks.mjs'
 import {
+  FORK_PROBE_MAXIMUM_ROOTS_PER_ROUND,
   FORK_PROBE_MAXIMUM_WAIT_MS,
   FORK_PROBE_MINIMUM_FINAL_VOTE_AGE_MS,
   create_fork_probe_state,
@@ -185,5 +186,47 @@ describe('network observer fork probe', () => {
       now_ms: START_MS + FORK_PROBE_MAXIMUM_WAIT_MS
     })
     expect(node.requests).to.have.length(2)
+  })
+  it('probes at most the per-round root count and leaves the rest pending', async () => {
+    const fork_index = create_fork_index()
+    const state = create_fork_probe_state()
+    const node = create_stub_node()
+    const root_count = FORK_PROBE_MAXIMUM_ROOTS_PER_ROUND + 2
+    for (let index = 0; index < root_count; index++) {
+      const root = index.toString(16).padStart(64, 'e')
+      const block_hashes = ['b1', 'b2'].map(
+        (suffix) => `${index.toString(16).padStart(62, '0')}${suffix}`
+      )
+      for (const block_hash of block_hashes) {
+        const [fork] = record_published_block({
+          fork_index,
+          block: { ...build_block(block_hash), root },
+          block_source: 'published'
+        })
+        if (fork) record_fork_for_probe({ state, network_event: fork })
+      }
+      record_final_vote({
+        fork_index,
+        block_hash: block_hashes[0],
+        received_at_ms: START_MS
+      })
+    }
+    const now_ms = START_MS + FORK_PROBE_MINIMUM_FINAL_VOTE_AGE_MS
+
+    const first_round = await probe_pending_forks({
+      state,
+      fork_index,
+      node,
+      now_ms
+    })
+    expect(first_round).to.have.length(FORK_PROBE_MAXIMUM_ROOTS_PER_ROUND)
+    expect(state.pending_roots.size).to.equal(2)
+    const second_round = await probe_pending_forks({
+      state,
+      fork_index,
+      node,
+      now_ms: now_ms + 60 * 1000
+    })
+    expect(second_round).to.have.length(2)
   })
 })
