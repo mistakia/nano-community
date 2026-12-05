@@ -20,6 +20,10 @@ export const FORK_PROBE_MAXIMUM_WAIT_MS = 5 * 60 * 1000
 // A probed root is not probed again for this long, the fork index retention.
 const PROBED_ROOT_RETENTION_MS = 60 * 60 * 1000
 
+// At most this many roots are probed per call, so a burst of forks cannot
+// make the observer ask every peer over and over; the rest wait their turn.
+export const FORK_PROBE_MAXIMUM_ROOTS_PER_ROUND = 10
+
 // A confirm_req carries at most this many hash and root pairs.
 const CONFIRM_REQ_MAXIMUM_PAIR_COUNT = 255
 
@@ -52,7 +56,8 @@ const get_first_final_vote_at_ms = ({ fork_index, block_hashes }) => {
 }
 
 // Probes each pending root whose first final vote is old enough, or that has
-// waited FORK_PROBE_MAXIMUM_WAIT_MS, with one crawl per root, and resolves
+// waited FORK_PROBE_MAXIMUM_WAIT_MS, with one crawl per root and at most
+// FORK_PROBE_MAXIMUM_ROOTS_PER_ROUND roots, and resolves
 // once every crawl is done. A pending root that leaves the fork index before
 // it is probed is dropped.
 export const probe_pending_forks = async ({
@@ -64,6 +69,7 @@ export const probe_pending_forks = async ({
 }) => {
   const due_roots = []
   for (const [root, detected_at_ms] of state.pending_roots) {
+    if (due_roots.length >= FORK_PROBE_MAXIMUM_ROOTS_PER_ROUND) break
     const block_hashes = fork_index.hashes_by_root.get(root)
     if (!block_hashes) {
       state.pending_roots.delete(root)
