@@ -7,6 +7,7 @@ import NodeCache from 'node-cache'
 import debug from 'debug'
 
 import config from '#config'
+import { nanodb_keep_alive_agent } from '#common'
 
 // Origin cache for nanodb reads. nanodb sits on the home network, behind a
 // link that can take seconds per response, so every cacheable read is served
@@ -124,6 +125,7 @@ export function create_nanodb_response_cache({
     try {
       const response = await fetch(url, {
         compress: false,
+        agent: nanodb_keep_alive_agent,
         signal: controller.signal,
         headers: { 'Accept-Encoding': 'gzip' }
       })
