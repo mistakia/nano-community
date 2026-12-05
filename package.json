@@ -135,7 +135,7 @@
     "markdown-it-task-checkbox": "^1.0.6",
     "morgan": "^1.10.0",
     "morgan-debug": "^2.0.0",
-    "nano-node-light": "mistakia/nano-node-light#a52568dcfb72a8b48be6cf19b655546d3fac0637",
+    "nano-node-light": "mistakia/nano-node-light#43a7cf9817579e613a743c47be50dd041f1f150e",
     "nano-signed-message": "0.1.0",
     "node-cache": "^5.1.2",
     "node-cron": "^3.0.3",

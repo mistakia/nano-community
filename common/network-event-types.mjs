@@ -234,7 +234,10 @@ export const NETWORK_EVENT_TYPES = {
         'Ended rows only. The representatives the node still votes for.'
     }
   },
-  // Each further block on a forked root is its own occurrence.
+  // Each further block on a forked root is its own occurrence. A block is
+  // indexed when published or when fetched by hash to resolve a voted hash's
+  // root; block_source says which, and the peer fields name the publisher or
+  // the peer that returned it.
   block_fork_detected: {
     label: 'Block fork',
     kind: NETWORK_EVENT_KINDS.occurrence,
@@ -243,14 +246,16 @@ export const NETWORK_EVENT_TYPES = {
     network_event_type_group: 'network_wide',
     network_event_id_keys: ['root', 'block_hash'],
     evidence_fields: {
-      root: 'The root both blocks were published for.',
+      root: 'The root both blocks share.',
       block_hash: 'The block that forked the root.',
       prior_block_hashes: 'Blocks already seen on the root.',
       account: 'The account of the forking block.',
       previous: 'The previous block named by the forking block.',
       representative: 'The representative named by the forking block.',
       is_epoch: 'True when the forking block is an epoch block.',
-      peer_port: 'The port of the peer that published it.',
+      block_source:
+        "How the forking block was seen: 'published' by a peer, or 'requested' by hash from a peer to resolve the root of a voted block.",
+      peer_port: 'The port of the peer that published or returned it.',
       received_at_ms: 'When the block was received.'
     }
   },

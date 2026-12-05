@@ -5,8 +5,8 @@ import { lookup_root } from './index-block-forks.mjs'
 // nearly every principal. A minority hash is one whose distinct principal
 // final voters, counted once MINORITY_FINAL_VOTE_SETTLE_MS has passed since its
 // first final vote, are under MINORITY_FINAL_VOTE_SHARE_MAXIMUM of the
-// principal set. Those whose root the fork index lacks are the conflicts the
-// observer cannot judge without resolving roots from peers.
+// principal set. Those whose root the fork index still lacks once settled
+// are hashes root resolution missed, so their votes went unjudged.
 export const MINORITY_FINAL_VOTE_SETTLE_MS = 60 * 1000
 export const MINORITY_FINAL_VOTE_SHARE_MAXIMUM = 0.25
 

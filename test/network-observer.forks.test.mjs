@@ -74,37 +74,71 @@ describe('network observer fork index', () => {
   it('gives one block_fork_detected for two blocks on one root', () => {
     const fork_index = create_fork_index()
     expect(
-      record_published_block({ fork_index, block: build_block(HASH_ONE) })
+      record_published_block({
+        fork_index,
+        block: build_block(HASH_ONE),
+        block_source: 'published'
+      })
     ).to.deep.equal([])
     // the same block again is not a fork
     expect(
-      record_published_block({ fork_index, block: build_block(HASH_ONE, 5) })
+      record_published_block({
+        fork_index,
+        block: build_block(HASH_ONE, 5),
+        block_source: 'published'
+      })
     ).to.deep.equal([])
     const network_events = record_published_block({
       fork_index,
-      block: build_block(HASH_TWO, 10)
+      block: build_block(HASH_TWO, 10),
+      block_source: 'published'
     })
     expect(network_events).to.have.length(1)
     expect(network_events[0].evidence).to.deep.include({
       root: ROOT,
       block_hash: HASH_TWO,
-      prior_block_hashes: [HASH_ONE]
+      prior_block_hashes: [HASH_ONE],
+      block_source: 'published'
     })
+  })
+
+  it('records a block fetched by hash with block_source requested', () => {
+    const fork_index = create_fork_index()
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_ONE),
+      block_source: 'published'
+    })
+    const [network_event] = record_published_block({
+      fork_index,
+      block: build_block(HASH_TWO, 10),
+      block_source: 'requested'
+    })
+    expect(network_event.evidence.block_source).to.equal('requested')
+    expect(fork_index.root_by_hash.get(HASH_TWO).block_source).to.equal(
+      'requested'
+    )
   })
 
   it('gives a second event for a third block and leaves the first row unchanged', async () => {
     const fork_index = create_fork_index()
-    record_published_block({ fork_index, block: build_block(HASH_ONE) })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_ONE),
+      block_source: 'published'
+    })
     const [first] = record_published_block({
       fork_index,
-      block: build_block(HASH_TWO, 10)
+      block: build_block(HASH_TWO, 10),
+      block_source: 'published'
     })
     await insert_network_events({ network_events: [first] })
     const [first_row] = await knex('network_events')
 
     const [second] = record_published_block({
       fork_index,
-      block: build_block(HASH_THREE, 20)
+      block: build_block(HASH_THREE, 20),
+      block_source: 'published'
     })
     expect(second.evidence.prior_block_hashes).to.deep.equal([
       HASH_ONE,
@@ -119,8 +153,16 @@ describe('network observer fork index', () => {
 
   it('offers the newest pair confirmed at least a minute ago and prunes past retention', () => {
     const fork_index = create_fork_index()
-    record_published_block({ fork_index, block: build_block(HASH_ONE) })
-    record_published_block({ fork_index, block: build_block(HASH_TWO, 1) })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_ONE),
+      block_source: 'published'
+    })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_TWO, 1),
+      block_source: 'published'
+    })
     record_final_vote({
       fork_index,
       block_hash: HASH_ONE,
@@ -171,8 +213,16 @@ describe('network observer fork index bounds', () => {
 describe('network observer conflicting votes', () => {
   it('gives a critical conflict for two final votes for different hashes on one root', () => {
     const fork_index = create_fork_index()
-    record_published_block({ fork_index, block: build_block(HASH_ONE) })
-    record_published_block({ fork_index, block: build_block(HASH_TWO, 1) })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_ONE),
+      block_source: 'published'
+    })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_TWO, 1),
+      block_source: 'published'
+    })
     const state = create_vote_conflict_state()
 
     expect(
@@ -201,8 +251,16 @@ describe('network observer conflicting votes', () => {
 
   it('gives a warning for non-final votes and nothing for different timestamps', () => {
     const fork_index = create_fork_index()
-    record_published_block({ fork_index, block: build_block(HASH_ONE) })
-    record_published_block({ fork_index, block: build_block(HASH_TWO, 1) })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_ONE),
+      block_source: 'published'
+    })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_TWO, 1),
+      block_source: 'published'
+    })
     const state = create_vote_conflict_state()
     check_vote_for_conflicts({
       state,
@@ -231,7 +289,11 @@ describe('network observer conflicting votes', () => {
 
   it('skips a hash whose block was never published', () => {
     const fork_index = create_fork_index()
-    record_published_block({ fork_index, block: build_block(HASH_ONE) })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_ONE),
+      block_source: 'published'
+    })
     const state = create_vote_conflict_state()
     check_vote_for_conflicts({
       state,
@@ -260,7 +322,11 @@ describe('network observer minority final votes', () => {
   it('counts a hash final-voted by under a quarter of the principals once it settles', () => {
     state = create_minority_final_vote_state()
     const fork_index = create_fork_index()
-    record_published_block({ fork_index, block: build_block(HASH_ONE) })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_ONE),
+      block_source: 'published'
+    })
     for (let index = 0; index < 20; index++) {
       record_principal_final_vote(vote_from(index, HASH_ONE))
     }

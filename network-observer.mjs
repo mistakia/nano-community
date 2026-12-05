@@ -37,6 +37,20 @@ import {
   prune_vote_conflict_state
 } from '#libs-server/network-observer/detect-representative-votes-conflicting.mjs'
 import {
+  create_root_resolution_state,
+  record_vote_for_root_resolution,
+  drain_root_resolution_queue,
+  prune_root_resolution_state,
+  get_root_resolution_counts
+} from '#libs-server/network-observer/resolve-vote-roots.mjs'
+import {
+  create_fork_probe_state,
+  record_fork_for_probe,
+  probe_pending_forks,
+  prune_fork_probe_state,
+  get_fork_probe_counts
+} from '#libs-server/network-observer/probe-fork-votes.mjs'
+import {
   create_minority_final_vote_state,
   record_principal_final_vote,
   settle_minority_final_votes,
@@ -92,8 +106,7 @@ const bootstrap_peers_cache_file = `${data_directory}/bootstrap-peers.json`
 // Representative peers seen in telemetry over the last day, on the protocol
 // port: telemetry records the port the peer connected from, which is
 // ephemeral. Kept on disk so a restart during a database outage can still
-// join the network. peering.nano.org refuses connections, so there is no
-// other seed.
+// join the network.
 const load_bootstrap_peers = async () => {
   try {
     const rows = await db('representatives_telemetry')
@@ -138,6 +151,8 @@ const main = async () => {
   const fork_index = create_fork_index()
   const vote_conflicts = create_vote_conflict_state()
   const minority_final_votes = create_minority_final_vote_state()
+  const root_resolution = create_root_resolution_state()
+  const fork_probe = create_fork_probe_state()
 
   const event_counts = {}
   const emit = (network_events) => {
@@ -145,6 +160,16 @@ const main = async () => {
       spool.append_network_event(network_event)
       event_counts[network_event.network_event_type] =
         (event_counts[network_event.network_event_type] ?? 0) + 1
+    }
+  }
+
+  // A fork seen published or found by root resolution queues its root for
+  // the fork probe.
+  const emit_and_queue_fork_probes = (network_events) => {
+    emit(network_events)
+    for (const network_event of network_events) {
+      if (network_event.network_event_type !== 'block_fork_detected') continue
+      record_fork_for_probe({ state: fork_probe, network_event })
     }
   }
 
@@ -212,11 +237,27 @@ const main = async () => {
       })
     }
     emit(check_vote_for_conflicts({ state: vote_conflicts, fork_index, vote }))
+    // Hashes with no known root are fetched by hash and their votes replayed
+    // into the conflict detector once the root arrives.
+    record_vote_for_root_resolution({
+      state: root_resolution,
+      fork_index,
+      vote
+    })
+    drain_root_resolution_queue({
+      state: root_resolution,
+      node,
+      fork_index,
+      vote_conflicts,
+      on_network_events: emit_and_queue_fork_probes
+    })
   })
 
   node.on('block', (block) => {
     if (block.is_duplicate) return
-    emit(record_published_block({ fork_index, block }))
+    emit_and_queue_fork_probes(
+      record_published_block({ fork_index, block, block_source: 'published' })
+    )
   })
 
   node.on('invalid_signature', (invalid_signature) =>
@@ -286,6 +327,16 @@ const main = async () => {
     emit(flush_signature_windows({ state: signatures, now_ms }))
     prune_fork_index({ fork_index, now_ms })
     prune_vote_conflict_state({ state: vote_conflicts, now_ms })
+    prune_root_resolution_state({ state: root_resolution, now_ms })
+    prune_fork_probe_state({ state: fork_probe, now_ms })
+    // A probe waits seconds for replies, so it runs beside the minute.
+    probe_pending_forks({ state: fork_probe, fork_index, node, now_ms })
+      .then((probed_roots) => {
+        if (probed_roots.length) {
+          log(JSON.stringify({ type: 'fork_probe', probed_roots }))
+        }
+      })
+      .catch((error) => log(`fork probe failed: ${error.stack}`))
     settle_minority_final_votes({
       state: minority_final_votes,
       fork_index,
@@ -329,6 +380,8 @@ const main = async () => {
       minority_final_votes: get_minority_final_vote_counts({
         state: minority_final_votes
       }),
+      root_resolution: get_root_resolution_counts({ state: root_resolution }),
+      fork_probe: get_fork_probe_counts({ state: fork_probe }),
       event_counts,
       event_loop_lag_p99_ms: minute_event_loop_delay.percentile(99) / 1e6,
       event_loop_lag_max_ms: minute_event_loop_delay.max / 1e6,
@@ -345,7 +398,10 @@ const main = async () => {
     const now_ms = Date.now()
     const hash_root_pair = get_confirmed_pair({ fork_index, now_ms })
     if (hash_root_pair) {
-      const crawl = await crawl_representative_peers({ node, hash_root_pair })
+      const crawl = await crawl_representative_peers({
+        node,
+        hash_root_pairs: [hash_root_pair]
+      })
       for (const reply of crawl.replies) {
         for (const vote of reply.votes)
           record_direct_vote({ state: crawler, vote })

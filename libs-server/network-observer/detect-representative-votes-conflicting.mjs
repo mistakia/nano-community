@@ -2,7 +2,7 @@ import { lookup_root } from './index-block-forks.mjs'
 
 // A conflict shows within seconds of the votes, so each representative's
 // votes per root are kept this long.
-const VOTE_CONFLICT_RETENTION_MS = 10 * 60 * 1000
+export const VOTE_CONFLICT_RETENTION_MS = 10 * 60 * 1000
 
 // representative -> root -> timestamp key -> { block_hash, seen_at_ms, ... }.
 // Final votes all carry the maximum timestamp, so they share the key 'final'.
@@ -10,7 +10,7 @@ export const create_vote_conflict_state = () => ({
   votes_by_representative: new Map()
 })
 
-const get_timestamp_key = (vote) =>
+export const get_timestamp_key = (vote) =>
   vote.is_final ? 'final' : String(vote.vote_timestamp_ms)
 
 // Records one representative's vote for one hash whose root is known. A
@@ -96,9 +96,9 @@ export const prune_vote_conflict_state = ({ state, now_ms }) => {
   }
 }
 
-// Checks one vote's hashes against the roots the fork index learned from
-// published blocks. A hash whose block the observer never saw is skipped: votes
-// carry no roots, and the observer resolves none from elsewhere.
+// Checks one vote's hashes against the roots the fork index holds. A hash with
+// no known root is skipped here; root resolution holds its vote, fetches the
+// block and replays the vote through record_vote_for_conflicts.
 export const check_vote_for_conflicts = ({ state, fork_index, vote }) => {
   const network_events = []
   for (const block_hash of vote.block_hashes) {
