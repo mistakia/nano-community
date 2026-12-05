@@ -27,6 +27,7 @@
 //   user:task/homelab/cutover-nano-community-archive-crons.md
 //   user:text/homelab/nano-community-database-architecture-decision.md
 
+import { readFileSync } from 'node:fs'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
@@ -219,8 +220,31 @@ export const create_vps_reader = (connection) =>
     types: server_text
   })
 
-export const create_archive_writer = (connection) =>
-  new pg.Client({ ...connection, options: SESSION_OPTIONS })
+// A connection's `ssl` may name its files rather than carry their contents --
+// `{ servername, ca_file, cert_file, key_file }` -- so the sealed config holds
+// paths and a client private key stays in the one file its host keeps it in.
+// Every other `ssl` key passes through to node-postgres unchanged.
+const FILE_KEYS = { ca_file: 'ca', cert_file: 'cert', key_file: 'key' }
+
+export const resolve_ssl_files = (ssl) => {
+  if (!ssl || typeof ssl !== 'object') return ssl
+  const resolved = {}
+  for (const [key, value] of Object.entries(ssl)) {
+    if (FILE_KEYS[key]) {
+      resolved[FILE_KEYS[key]] = readFileSync(value, 'utf8')
+    } else {
+      resolved[key] = value
+    }
+  }
+  return resolved
+}
+
+export const create_archive_writer = ({ ssl, ...connection }) =>
+  new pg.Client({
+    ...connection,
+    ...(ssl === undefined ? {} : { ssl: resolve_ssl_files(ssl) }),
+    options: SESSION_OPTIONS
+  })
 
 // The table's watermark as text, bootstrapped from the archive table's
 // maximum when etl_state has none. Null means the archive table is empty.
