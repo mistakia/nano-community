@@ -14,8 +14,11 @@ import {
   prune_fork_index
 } from '#libs-server/network-observer/index-block-forks.mjs'
 import {
+  NON_FINAL_VOTE_CONFLICT_RETENTION_MS,
+  VOTE_CONFLICT_RETENTION_MS,
   create_vote_conflict_state,
-  check_vote_for_conflicts
+  check_vote_for_conflicts,
+  prune_vote_conflict_state
 } from '#libs-server/network-observer/detect-representative-votes-conflicting.mjs'
 import {
   MINORITY_FINAL_VOTE_SETTLE_MS,
@@ -307,6 +310,105 @@ describe('network observer conflicting votes', () => {
         vote: build_vote({ block_hashes: [HASH_TWO], is_final: true })
       })
     ).to.deep.equal([])
+  })
+  const index_both_hashes = () => {
+    const fork_index = create_fork_index()
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_ONE),
+      block_source: 'published'
+    })
+    record_published_block({
+      fork_index,
+      block: build_block(HASH_TWO, 1),
+      block_source: 'published'
+    })
+    return fork_index
+  }
+
+  it('keeps each timestamp apart once a representative votes under several', () => {
+    const fork_index = index_both_hashes()
+    const state = create_vote_conflict_state()
+    const at_timestamp = (block_hash, vote_timestamp_ms) => ({
+      ...build_vote({ block_hashes: [block_hash], is_final: false }),
+      vote_timestamp_ms
+    })
+    check_vote_for_conflicts({
+      state,
+      fork_index,
+      vote: at_timestamp(HASH_ONE, START_MS)
+    })
+    check_vote_for_conflicts({
+      state,
+      fork_index,
+      vote: at_timestamp(HASH_ONE, START_MS + 1000)
+    })
+    check_vote_for_conflicts({
+      state,
+      fork_index,
+      vote: build_vote({ block_hashes: [HASH_ONE], is_final: true })
+    })
+    const [conflict] = check_vote_for_conflicts({
+      state,
+      fork_index,
+      vote: at_timestamp(HASH_TWO, START_MS + 1000)
+    })
+    expect(conflict.evidence.vote_timestamp_ms).to.equal(START_MS + 1000)
+    // the same conflicting hash again is one occurrence, not two
+    expect(
+      check_vote_for_conflicts({
+        state,
+        fork_index,
+        vote: at_timestamp(HASH_TWO, START_MS + 1000)
+      })
+    ).to.deep.equal([])
+    expect(
+      check_vote_for_conflicts({
+        state,
+        fork_index,
+        vote: build_vote({ block_hashes: [HASH_TWO], is_final: true })
+      })
+    ).to.have.length(1)
+  })
+
+  it('forgets non-final votes sooner than final votes', () => {
+    const fork_index = index_both_hashes()
+    const state = create_vote_conflict_state()
+    check_vote_for_conflicts({
+      state,
+      fork_index,
+      vote: build_vote({ block_hashes: [HASH_ONE], is_final: false })
+    })
+    check_vote_for_conflicts({
+      state,
+      fork_index,
+      vote: build_vote({ block_hashes: [HASH_ONE], is_final: true })
+    })
+    prune_vote_conflict_state({
+      state,
+      now_ms: START_MS + NON_FINAL_VOTE_CONFLICT_RETENTION_MS + 1
+    })
+    expect(
+      check_vote_for_conflicts({
+        state,
+        fork_index,
+        vote: build_vote({ block_hashes: [HASH_TWO], is_final: false })
+      })
+    ).to.deep.equal([])
+    expect(
+      check_vote_for_conflicts({
+        state,
+        fork_index,
+        vote: build_vote({ block_hashes: [HASH_TWO], is_final: true })
+      })
+    ).to.have.length(1)
+
+    prune_vote_conflict_state({
+      state,
+      now_ms: START_MS + VOTE_CONFLICT_RETENTION_MS + 1
+    })
+    expect(state.votes_by_root.size).to.equal(0)
+    expect(state.representative_accounts.size).to.equal(0)
   })
 })
 
