@@ -132,7 +132,7 @@ const complete_fetch = ({
       ...record_vote_for_conflicts({
         state: vote_conflicts,
         vote,
-        block_hash,
+        block_hash: known.block_hash,
         root: known.root
       })
     )

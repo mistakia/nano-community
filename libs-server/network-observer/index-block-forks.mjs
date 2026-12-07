@@ -15,7 +15,9 @@ export const FINAL_VOTE_INDEX_MAXIMUM_COUNT = 20000
 // BLOCK_FORK_INDEX_RETENTION_MINUTES. The index is rebuilt after a
 // restart rather than saved: a fork older than the retention is not a new one.
 export const create_fork_index = () => ({
-  root_by_hash: new Map(), // hash -> { root, seen_at_ms, block_source }
+  // block_hash repeats the key so a consumer can hold this one string rather
+  // than the copy each vote decodes.
+  root_by_hash: new Map(), // hash -> { block_hash, root, seen_at_ms, block_source }
   hashes_by_root: new Map(), // root -> [hash] of indexed blocks
   final_voted_at_ms: new Map() // hash -> first final vote seen
 })
@@ -29,6 +31,7 @@ export const record_published_block = ({ fork_index, block, block_source }) => {
   const { block_hash, root, received_at_ms } = block
   if (fork_index.root_by_hash.has(block_hash)) return []
   fork_index.root_by_hash.set(block_hash, {
+    block_hash,
     root,
     seen_at_ms: received_at_ms,
     block_source
