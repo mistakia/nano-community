@@ -22,12 +22,19 @@ const NANO_ACCOUNT = '(?:nano|xrb)_[13][13456789abcdefghijkmnopqrstuwxyz]{59}'
 // Closed set of policies, named by how fast the data changes. A path matches
 // one exactly; a query parameter outside the policy's allowlist makes the
 // read uncached, so junk keys cannot fill the cache.
+//
+// warm_reads are filled at boot, so the first visitor after a deploy does not
+// wait on the home link. A policy with refresh_ahead_seconds also re-fills
+// them on that timer whatever the traffic: visits are too sparse to keep a
+// key inside stale_seconds, so without it nearly every visitor waits on a
+// synchronous fill.
 export const NANODB_CACHE_POLICIES = {
   daily_rollup: {
     fresh_seconds: 3600,
     stale_seconds: 259200,
     paths: [/^\/ledger\/daily$/, /^\/price_history$/],
-    allowed_query: []
+    allowed_query: [],
+    warm_reads: [{ path: '/ledger/daily' }, { path: '/price_history' }]
   },
   account_history: {
     fresh_seconds: 60,
@@ -50,11 +57,17 @@ export const NANODB_CACHE_POLICIES = {
       /^\/blocks\/unconfirmed\/summary$/,
       /^\/accounts\/unconfirmed\/summary$/
     ],
-    allowed_query: ['period']
+    allowed_query: ['period'],
+    // The periods the homepage and the live page request.
+    warm_reads: [
+      { path: '/blocks/confirmed/summary', query: { period: '10m' } },
+      { path: '/blocks/confirmed/summary', query: { period: '24h' } },
+      { path: '/blocks/unconfirmed/summary' },
+      { path: '/accounts/unconfirmed/summary' }
+    ],
+    refresh_ahead_seconds: 300
   }
 }
-
-export const DAILY_ROLLUP_PATHS = ['/ledger/daily', '/price_history']
 
 const UNAVAILABLE_BODY = Buffer.from(
   JSON.stringify({ error: 'Nanodb API unavailable' })
@@ -95,7 +108,8 @@ export function create_nanodb_response_cache({
   max_keys = 2000,
   max_bytes = 256 * 1024 * 1024,
   refresh_retry_seconds = 30,
-  now = Date.now
+  now = Date.now,
+  set_interval = setInterval
 }) {
   // Entries outlive their stale window by one more window, so a nanodb
   // outage can still be answered from the last copy.
@@ -355,16 +369,53 @@ export function create_nanodb_response_cache({
     return result_from_upstream({ upstream, cache_state: 'miss' })
   }
 
-  // Warm the daily rollups at boot, so the first visitor after a deploy does
-  // not wait on the home link.
-  const prefetch_daily_rollups = () =>
-    Promise.all(
-      DAILY_ROLLUP_PATHS.map((path) => fetch_nanodb_response({ path }))
+  // Fills a warm read unless it is still fresh. Resolves, never rejects, to
+  // { key, kind }, kind being 'fresh' or the upstream read's kind.
+  const warm_read = async ({ path, query = {} }) => {
+    const { key, policy } = match_policy({ path, query })
+    const entry = entries.get(key)
+    if (entry && (now() - entry.fetched_at) / 1000 <= policy.fresh_seconds) {
+      return { key, kind: 'fresh' }
+    }
+    const { upstream } = await fill({
+      key,
+      policy,
+      url: `${resolve_base_url()}${key}`
+    })
+    return { key, kind: upstream.kind }
+  }
+
+  const warm_policy = (policy) => Promise.all(policy.warm_reads.map(warm_read))
+
+  // Warms every policy's warm_reads now and re-warms each policy with
+  // refresh_ahead_seconds on its timer. A failed refresh keeps the last copy,
+  // served as stale_after_error, and the next tick tries again. Returns the
+  // boot warm's results and a stop function.
+  const keep_warm = () => {
+    const policies = Object.values(NANODB_CACHE_POLICIES).filter(
+      (policy) => policy.warm_reads
     )
+    const timers = policies
+      .filter((policy) => policy.refresh_ahead_seconds)
+      .map((policy) => {
+        const timer = set_interval(
+          () => warm_policy(policy),
+          policy.refresh_ahead_seconds * 1000
+        )
+        timer.unref?.()
+        return timer
+      })
+    return {
+      booted: Promise.all(policies.map(warm_policy)).then((results) =>
+        results.flat()
+      ),
+      stop: () => timers.forEach((timer) => clearInterval(timer))
+    }
+  }
 
   return {
     fetch_nanodb_response,
-    prefetch_daily_rollups,
+    keep_warm,
     key_count: () => entries.keys().length
   }
 }
@@ -419,4 +470,4 @@ const default_cache = create_nanodb_response_cache({
 })
 
 export const fetch_nanodb_response = default_cache.fetch_nanodb_response
-export const prefetch_daily_rollups = default_cache.prefetch_daily_rollups
+export const keep_nanodb_cache_warm = default_cache.keep_warm

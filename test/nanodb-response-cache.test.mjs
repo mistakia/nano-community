@@ -1,4 +1,4 @@
-/* global describe before after beforeEach it */
+/* global describe before after beforeEach afterEach it */
 import http from 'http'
 import zlib from 'zlib'
 import chai from 'chai'
@@ -410,6 +410,104 @@ describe('nanodb response cache', function () {
     expect(result.body_buffer.subarray(0, 2)).to.deep.equal(
       Buffer.from([0x1f, 0x8b])
     )
+  })
+
+  describe('keep_warm', () => {
+    const LIVE_URLS = [
+      '/blocks/confirmed/summary?period=10m',
+      '/blocks/confirmed/summary?period=24h',
+      '/blocks/unconfirmed/summary',
+      '/accounts/unconfirmed/summary'
+    ]
+    let ticks
+    let warm
+
+    beforeEach(() => {
+      for (const path of [
+        '/ledger/daily',
+        '/price_history',
+        '/blocks/confirmed/summary',
+        '/blocks/unconfirmed/summary',
+        '/accounts/unconfirmed/summary'
+      ]) {
+        upstream.set(path, { status: 200, body: { n: 1 } })
+      }
+      ticks = []
+      nanodb_cache = create_cache({
+        set_interval: (callback, milliseconds) => {
+          ticks.push({ callback, milliseconds })
+          return { id: ticks.length }
+        }
+      })
+      warm = nanodb_cache.keep_warm()
+    })
+
+    afterEach(() => warm.stop())
+
+    it('fills every warm read at boot', async () => {
+      const results = await warm.booted
+      expect(results.map(({ kind }) => kind)).to.deep.equal(Array(6).fill('ok'))
+      for (const url of ['/ledger/daily', '/price_history', ...LIVE_URLS]) {
+        expect(upstream.calls(url)).to.equal(1)
+      }
+      const result = await nanodb_cache.fetch_nanodb_response({
+        path: '/blocks/confirmed/summary',
+        query: { period: '10m' }
+      })
+      expect(result.cache_state).to.equal('fresh')
+    })
+
+    it('refreshes only the live summaries ahead, so a visitor past stale is not kept waiting', async () => {
+      await warm.booted
+      expect(ticks.map(({ milliseconds }) => milliseconds)).to.deep.equal([
+        300000
+      ])
+
+      upstream.set('/blocks/unconfirmed/summary', {
+        status: 200,
+        body: { n: 2 }
+      })
+      for (let tick = 0; tick < 3; tick += 1) {
+        advance_seconds(300)
+        await ticks[0].callback()
+      }
+      for (const url of LIVE_URLS) expect(upstream.calls(url)).to.equal(4)
+      expect(upstream.calls('/ledger/daily')).to.equal(1)
+
+      advance_seconds(120)
+      const result = await nanodb_cache.fetch_nanodb_response({
+        path: '/blocks/unconfirmed/summary'
+      })
+      expect(result.cache_state).to.equal('stale')
+      expect(result.upstream_milliseconds).to.equal(0)
+      expect(await read_body(result)).to.deep.equal({ n: 2 })
+    })
+
+    it('skips a read a visitor filled within its fresh window', async () => {
+      await warm.booted
+      advance_seconds(300)
+      await nanodb_cache.fetch_nanodb_response({
+        path: '/accounts/unconfirmed/summary'
+      })
+      await sleep(50)
+      const results = await ticks[0].callback()
+      expect(
+        results.find(({ key }) => key === '/accounts/unconfirmed/summary').kind
+      ).to.equal('fresh')
+      expect(upstream.calls('/accounts/unconfirmed/summary')).to.equal(2)
+    })
+
+    it('keeps the last copy when a refresh fails', async () => {
+      await warm.booted
+      upstream.set('/blocks/unconfirmed/summary', { status: 503, body: {} })
+      advance_seconds(300)
+      await ticks[0].callback()
+      const result = await nanodb_cache.fetch_nanodb_response({
+        path: '/blocks/unconfirmed/summary'
+      })
+      expect(result.cache_state).to.equal('stale_after_error')
+      expect(await read_body(result)).to.deep.equal({ n: 1 })
+    })
   })
 
   describe('send_nanodb_response', () => {
