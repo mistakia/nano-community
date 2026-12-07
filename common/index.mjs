@@ -5,6 +5,10 @@ import { encode_nano_base32, decode_nano_base32 } from './nano-base-32.mjs'
 
 export { request }
 export { isMain } from './is-main.mjs'
+export {
+  nanodb_keep_alive_agent,
+  NANODB_SOCKET_IDLE_MILLISECONDS
+} from './nanodb-keep-alive-agent.mjs'
 export { fetchSubredditListing } from './reddit.mjs'
 export { default as convertToCSV } from './convert-to-csv.mjs'
 export { default as read_csv } from './read-csv.mjs'

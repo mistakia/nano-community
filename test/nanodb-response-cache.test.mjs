@@ -387,6 +387,20 @@ describe('nanodb response cache', function () {
     expect(Date.now() - started_at).to.be.below(260)
   })
 
+  // Node's global agent drops an idle socket after 5 s; the nanodb agent keeps
+  // it for 60 s, so a read 5.5 s later still skips the connect round trip.
+  it('reuses the kept-alive connection after more than 5 s idle', async function () {
+    this.timeout(15000)
+    upstream.set('/ledger/daily', { status: 200, body: { day: 1 } })
+    upstream.set('/ledger/weekly', { status: 200, body: { week: 1 } })
+    await nanodb_cache.fetch_nanodb_response({ path: '/ledger/daily' })
+    const connections_after_first = upstream.connections()
+    await sleep(5500)
+    await nanodb_cache.fetch_nanodb_response({ path: '/ledger/weekly' })
+    expect(upstream.calls('/ledger/weekly')).to.equal(1)
+    expect(upstream.connections()).to.equal(connections_after_first)
+  })
+
   it('stores the upstream gzip bytes as they arrived', async () => {
     upstream.set('/ledger/daily', { status: 200, body: { day: 1 } })
     const result = await nanodb_cache.fetch_nanodb_response({

@@ -1,7 +1,7 @@
 import express from 'express'
 import cron from 'node-cron'
 
-import { request } from '#common'
+import { request, nanodb_keep_alive_agent } from '#common'
 import cache from '#api/cache.mjs'
 import config from '#config'
 
@@ -10,7 +10,7 @@ const router = express.Router()
 
 const load_network = async () => {
   const [nanodb_response, coingecko_response] = await Promise.allSettled([
-    request({ url: `${nanodbAPI}/stats` }),
+    request({ url: `${nanodbAPI}/stats`, agent: nanodb_keep_alive_agent }),
     request({
       url: 'https://api.coingecko.com/api/v3/coins/nano?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=false'
     })
