@@ -52,11 +52,78 @@ export const load_observer_state = ({ state_file }) => {
 }
 
 export const ensure_data_directory = ({ data_directory }) => {
-  fs.mkdirSync(path.join(data_directory, 'spool'), { recursive: true })
-  return {
+  const directories = {
     spool_directory: path.join(data_directory, 'spool'),
+    minute_records_directory: path.join(data_directory, 'minute-records'),
+    root_resolution_fetches_directory: path.join(
+      data_directory,
+      'root-resolution-fetches'
+    )
+  }
+  for (const directory of Object.values(directories)) {
+    fs.mkdirSync(directory, { recursive: true })
+  }
+  return {
+    ...directories,
     state_file: path.join(data_directory, 'observer-state.json'),
     principal_cache_file: path.join(data_directory, 'principal-inputs.json')
+  }
+}
+
+// Minute records and the root-resolution fetch log are appended to one
+// ndjson file per UTC day, <prefix>-<YYYY-MM-DD>.ndjson, and kept this long.
+export const DAILY_RECORD_RETENTION_DAYS = 14
+const DAY_MS = 24 * 60 * 60 * 1000
+
+const get_utc_date = (at_ms) => new Date(at_ms).toISOString().slice(0, 10)
+
+// Buffers records in memory and appends them to their day files on flush, so
+// a write never blocks the event loop or throws into the caller: a failed
+// append is logged, counted and dropped.
+export const create_daily_record_writer = ({ directory, prefix }) => {
+  let lines_by_date = new Map()
+  const writer = {
+    directory,
+    prefix,
+    write_error_count: 0,
+    append: ({ record, at_ms }) => {
+      const date = get_utc_date(at_ms)
+      const lines = lines_by_date.get(date) ?? []
+      lines.push(JSON.stringify(record) + '\n')
+      lines_by_date.set(date, lines)
+    },
+    flush: async () => {
+      const flushing = lines_by_date
+      lines_by_date = new Map()
+      for (const [date, lines] of flushing) {
+        try {
+          await fs.promises.appendFile(
+            path.join(directory, `${prefix}-${date}.ndjson`),
+            lines.join('')
+          )
+        } catch (error) {
+          writer.write_error_count += 1
+          log(`${prefix} append failed: ${error.message}`)
+        }
+      }
+    }
+  }
+  return writer
+}
+
+// Deletes the day files older than DAILY_RECORD_RETENTION_DAYS.
+export const prune_daily_records = ({ directory, prefix, now_ms }) => {
+  const oldest_kept_date = get_utc_date(
+    now_ms - DAILY_RECORD_RETENTION_DAYS * DAY_MS
+  )
+  const day_file_pattern = new RegExp(
+    `^${prefix}-(\\d{4}-\\d{2}-\\d{2})\\.ndjson$`
+  )
+  for (const file_name of fs.readdirSync(directory)) {
+    const date = day_file_pattern.exec(file_name)?.[1]
+    if (date && date < oldest_kept_date) {
+      fs.rmSync(path.join(directory, file_name))
+    }
   }
 }
 

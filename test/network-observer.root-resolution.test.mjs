@@ -11,26 +11,33 @@ import {
   ROOT_RESOLUTION_FETCH_DELAY_MS,
   ROOT_RESOLUTION_MAXIMUM_FETCHES_PER_SECOND,
   ROOT_RESOLUTION_QUEUE_MAXIMUM,
+  UNRESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE,
+  RESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE,
   create_root_resolution_state,
   record_vote_for_root_resolution,
   drain_root_resolution_queue,
   prune_root_resolution_state,
-  get_root_resolution_counts
+  get_root_resolution_counts,
+  stop_root_resolution
 } from '#libs-server/network-observer/resolve-vote-roots.mjs'
 
 const expect = chai.expect
 
-const START_MS = 1_800_000_000_000
+// Ahead of the real clock: a completed fetch re-drains on Date.now(), which
+// must never find a fixture hash due.
+const START_MS = 4_000_000_000_000
 const ROOT = 'a'.repeat(64)
 const HASH_ONE = '1'.repeat(64)
 const HASH_TWO = '2'.repeat(64)
 const REPRESENTATIVE_ACCOUNT = `nano_1${'1'.repeat(59)}`
 
+const PREVIOUS = 'b'.repeat(64)
+
 const build_block = (block_hash, { root = ROOT, offset_ms = 0 } = {}) => ({
   block_hash,
   root,
   account: REPRESENTATIVE_ACCOUNT,
-  previous: root,
+  previous: PREVIOUS,
   representative: REPRESENTATIVE_ACCOUNT,
   is_epoch: false,
   peer_address: '::ffff:10.0.0.2',
@@ -40,10 +47,16 @@ const build_block = (block_hash, { root = ROOT, offset_ms = 0 } = {}) => ({
   requested_at_ms: START_MS + offset_ms
 })
 
-const build_vote = ({ block_hashes, offset_ms = 0 }) => ({
-  representative_account: REPRESENTATIVE_ACCOUNT,
+const build_vote = ({
   block_hashes,
-  is_final: true,
+  offset_ms = 0,
+  representative_account = REPRESENTATIVE_ACCOUNT,
+  is_final = true
+}) => ({
+  representative_account,
+  block_hashes,
+  is_final,
+  is_rebroadcast: false,
   vote_timestamp_ms: null,
   vote_hash: `${block_hashes[0].slice(0, 8)}final`,
   peer_address: '::ffff:10.0.0.1',
@@ -51,15 +64,27 @@ const build_vote = ({ block_hashes, offset_ms = 0 }) => ({
   received_at_ms: START_MS + offset_ms
 })
 
-// A node whose request_block calls are settled by the test.
+const NOT_HELD_ATTEMPTS = [
+  { peer_node_id: 'node_1two', attempt_outcome: 'block_not_held' }
+]
+const RETURNED_ATTEMPTS = [
+  { peer_node_id: 'node_1two', attempt_outcome: 'block_returned' }
+]
+
+// A node whose request_block calls are settled by the test with a block
+// event, or null for none.
 const create_stub_node = () => {
   const requests = new Map()
   return {
     requests,
     request_block: ({ block_hash }) =>
       new Promise((resolve) => requests.set(block_hash, resolve)),
-    settle: async (block_hash, block) => {
-      requests.get(block_hash)(block)
+    settle: async (
+      block_hash,
+      block_event,
+      fetch_attempts = block_event ? RETURNED_ATTEMPTS : NOT_HELD_ATTEMPTS
+    ) => {
+      requests.get(block_hash)({ block_event, fetch_attempts })
       requests.delete(block_hash)
       // Let the completion and its re-drain run.
       await new Promise((resolve) => setImmediate(resolve))
@@ -73,7 +98,8 @@ const create_harness = () => {
     fork_index: create_fork_index(),
     vote_conflicts: create_vote_conflict_state(),
     node: create_stub_node(),
-    network_events: []
+    network_events: [],
+    root_resolution_fetches: []
   }
   harness.drain = (now_ms) =>
     drain_root_resolution_queue({
@@ -83,6 +109,8 @@ const create_harness = () => {
       vote_conflicts: harness.vote_conflicts,
       on_network_events: (network_events) =>
         harness.network_events.push(...network_events),
+      on_root_resolution_fetch: (root_resolution_fetch) =>
+        harness.root_resolution_fetches.push(root_resolution_fetch),
       now_ms
     })
   // Records a vote, then drains once the fetch delay has passed.
@@ -219,7 +247,7 @@ describe('network observer root resolution', () => {
     const node = {
       request_block: async () => {
         request_count += 1
-        return null
+        return { block_event: null, fetch_attempts: [] }
       }
     }
     const queued_at_ms = Date.now() - 10 * ROOT_RESOLUTION_FETCH_DELAY_MS
@@ -238,7 +266,8 @@ describe('network observer root resolution', () => {
       node,
       fork_index,
       vote_conflicts: create_vote_conflict_state(),
-      on_network_events: () => {}
+      on_network_events: () => {},
+      on_root_resolution_fetch: () => {}
     })
     for (let tick = 0; tick < 20; tick++) {
       await new Promise((resolve) => setImmediate(resolve))
@@ -299,5 +328,186 @@ describe('network observer root resolution', () => {
     expect(
       get_root_resolution_counts({ state: harness.state }).queue_dropped_count
     ).to.equal(1)
+  })
+
+  describe('fetch log', () => {
+    // Records votes for count distinct hashes, each with its own fetch.
+    const record_hashes = (harness, count, first_index = 0) => {
+      const block_hashes = []
+      for (let index = first_index; index < first_index + count; index++) {
+        const block_hash = index.toString(16).padStart(64, '0')
+        block_hashes.push(block_hash)
+        harness.record(build_vote({ block_hashes: [block_hash] }))
+      }
+      return block_hashes
+    }
+
+    // Settles each hash's fetch with build_block_event(hash). A hash still
+    // queued behind the in-flight cap is started by a drain a second later
+    // than the last, so the per-second rate never binds.
+    const settle_hashes = async (harness, block_hashes, build_block_event) => {
+      let drain_at_ms = START_MS + ROOT_RESOLUTION_FETCH_DELAY_MS
+      for (const block_hash of block_hashes) {
+        if (!harness.node.requests.has(block_hash)) {
+          drain_at_ms += 1000
+          harness.drain(drain_at_ms)
+        }
+        await harness.node.settle(block_hash, build_block_event(block_hash))
+      }
+    }
+
+    it('logs an unresolved fetch with its voters, first vote and attempts', async () => {
+      const harness = create_harness()
+      harness.record(build_vote({ block_hashes: [HASH_ONE, HASH_TWO] }), {
+        drain_at_ms: START_MS
+      })
+      harness.record(
+        build_vote({
+          block_hashes: [HASH_ONE],
+          representative_account: `nano_3${'3'.repeat(59)}`,
+          is_final: false,
+          offset_ms: 10
+        }),
+        { drain_at_ms: START_MS + ROOT_RESOLUTION_FETCH_DELAY_MS }
+      )
+      const fetch_attempts = [
+        { peer_node_id: 'node_1two', attempt_outcome: 'block_not_held' },
+        { peer_node_id: 'node_1three', attempt_outcome: 'timed_out' }
+      ]
+      await harness.node.settle(HASH_ONE, null, fetch_attempts)
+
+      const [root_resolution_fetch] = harness.root_resolution_fetches
+      expect(root_resolution_fetch).to.deep.include({
+        block_hash: HASH_ONE,
+        is_resolved: false,
+        first_vote_at_ms: START_MS,
+        requested_at_ms: harness.state.requested_at_ms.get(HASH_ONE),
+        principal_votes: [
+          {
+            representative_account: REPRESENTATIVE_ACCOUNT,
+            is_final: true,
+            is_rebroadcast: false
+          },
+          {
+            representative_account: `nano_3${'3'.repeat(59)}`,
+            is_final: false,
+            is_rebroadcast: false
+          }
+        ],
+        maximum_vote_bundle_size: 2,
+        fetch_attempts,
+        fetch_log_window_started_at_ms: harness.state.minute.started_at_ms
+      })
+      expect(root_resolution_fetch.completed_at_ms).to.be.a('number')
+      expect(root_resolution_fetch).to.not.have.property('root')
+    })
+
+    it('logs a resolved fetch with the root, previous and source of the fetched block', async () => {
+      const harness = create_harness()
+      harness.record(build_vote({ block_hashes: [HASH_ONE] }))
+      await harness.node.settle(HASH_ONE, build_block(HASH_ONE))
+
+      expect(harness.root_resolution_fetches[0]).to.deep.include({
+        is_resolved: true,
+        root: ROOT,
+        previous: PREVIOUS,
+        block_source: 'requested',
+        fetch_attempts: RETURNED_ATTEMPTS
+      })
+    })
+
+    it('takes the root, previous and source from the publish that resolved the hash first', async () => {
+      const harness = create_harness()
+      harness.record(build_vote({ block_hashes: [HASH_ONE] }))
+      record_published_block({
+        fork_index: harness.fork_index,
+        block: build_block(HASH_ONE),
+        block_source: 'published'
+      })
+      await harness.node.settle(HASH_ONE, null)
+
+      expect(harness.root_resolution_fetches[0]).to.deep.include({
+        is_resolved: true,
+        root: ROOT,
+        previous: PREVIOUS,
+        block_source: 'published',
+        fetch_attempts: NOT_HELD_ATTEMPTS
+      })
+    })
+
+    it('counts records past the per-minute caps as skipped, then resets the caps each minute', async () => {
+      const harness = create_harness()
+      const unresolved_hashes = record_hashes(
+        harness,
+        UNRESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE + 1
+      )
+      await settle_hashes(harness, unresolved_hashes, () => null)
+      const resolved_hashes = record_hashes(
+        harness,
+        RESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE + 1,
+        unresolved_hashes.length
+      )
+      await settle_hashes(harness, resolved_hashes, (block_hash) =>
+        build_block(block_hash)
+      )
+
+      expect(harness.root_resolution_fetches.length).to.equal(
+        UNRESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE +
+          RESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE
+      )
+      expect(get_root_resolution_counts({ state: harness.state })).to.include({
+        unresolved_fetch_log_skipped_count: 1,
+        resolved_fetch_log_skipped_count: 1
+      })
+
+      const [block_hash] = record_hashes(
+        harness,
+        1,
+        unresolved_hashes.length + resolved_hashes.length
+      )
+      await harness.node.settle(block_hash, null)
+      expect(harness.root_resolution_fetches.at(-1).block_hash).to.equal(
+        block_hash
+      )
+      expect(get_root_resolution_counts({ state: harness.state })).to.include({
+        unresolved_fetch_log_skipped_count: 1
+      })
+    })
+
+    it('counts attempts by outcome for the minute and resets them', async () => {
+      const harness = create_harness()
+      harness.record(build_vote({ block_hashes: [HASH_ONE] }))
+      harness.record(build_vote({ block_hashes: [HASH_TWO] }))
+      await harness.node.settle(HASH_ONE, null, [
+        { peer_node_id: 'node_1two', attempt_outcome: 'timed_out' },
+        { peer_node_id: 'node_1three', attempt_outcome: 'block_not_held' }
+      ])
+      await harness.node.settle(HASH_TWO, build_block(HASH_TWO), [
+        { peer_node_id: 'node_1two', attempt_outcome: 'timed_out' },
+        { peer_node_id: 'node_1three', attempt_outcome: 'block_returned' }
+      ])
+
+      expect(
+        get_root_resolution_counts({ state: harness.state })
+          .fetch_attempts_by_outcome
+      ).to.deep.equal({ timed_out: 2, block_not_held: 1, block_returned: 1 })
+      expect(
+        get_root_resolution_counts({ state: harness.state })
+          .fetch_attempts_by_outcome
+      ).to.deep.equal({})
+    })
+
+    it('neither logs nor starts a fetch once stopped', async () => {
+      const harness = create_harness()
+      harness.record(build_vote({ block_hashes: [HASH_ONE] }))
+      stop_root_resolution({ state: harness.state })
+      await harness.node.settle(HASH_ONE, null, [
+        { peer_node_id: 'node_1two', attempt_outcome: 'node_stopped' }
+      ])
+      harness.record(build_vote({ block_hashes: [HASH_TWO] }))
+
+      expect(harness.root_resolution_fetches).to.deep.equal([])
+      expect(harness.node.requests.size).to.equal(0)
+    })
   })
 })

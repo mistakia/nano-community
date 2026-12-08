@@ -24,6 +24,12 @@ export const ROOT_RESOLUTION_FETCH_DELAY_MS = 5000
 // up to 500 a second, and the fetches are spread over about 90 peers.
 export const ROOT_RESOLUTION_MAXIMUM_FETCHES_PER_SECOND = 150
 
+// Each minute the fetch log takes at most this many records of each kind;
+// the rest are counted as skipped. Unresolved fetches are what the log is
+// for, so a busy minute keeps far more of them than of resolved ones.
+export const UNRESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE = 1000
+export const RESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE = 10
+
 // Held votes and attempted hashes live as long as the conflict detector keeps
 // a vote, since a replayed vote older than that could never conflict.
 const RETENTION_MS = VOTE_CONFLICT_RETENTION_MS
@@ -36,6 +42,11 @@ const RETENTION_MS = VOTE_CONFLICT_RETENTION_MS
 //                     order; when full the oldest is dropped, since its votes
 //                     are the nearest to expiring
 // in_flight_hashes    hashes being fetched
+// minute              the fetch-log cap window: when it began, records
+//                     written and fetch attempts by outcome since the last
+//                     minute record
+// is_stopped          set by stop_root_resolution: no fetch starts and no
+//                     fetch-log record is written
 export const create_root_resolution_state = () => ({
   held_votes_by_hash: new Map(),
   requested_at_ms: new Map(),
@@ -43,12 +54,23 @@ export const create_root_resolution_state = () => ({
   fetch_window: { started_at_ms: 0, fetch_count: 0 },
   in_flight_hashes: new Set(),
   latencies_ms: [],
+  minute: create_minute_counts(Date.now()),
+  is_stopped: false,
   counts: {
     requested_count: 0,
     resolved_count: 0,
     unresolved_count: 0,
-    queue_dropped_count: 0
+    queue_dropped_count: 0,
+    unresolved_fetch_log_skipped_count: 0,
+    resolved_fetch_log_skipped_count: 0
   }
+})
+
+const create_minute_counts = (started_at_ms) => ({
+  started_at_ms,
+  unresolved_logged_count: 0,
+  resolved_logged_count: 0,
+  fetch_attempts_by_outcome: {}
 })
 
 const hold_vote = ({ state, block_hash, vote }) => {
@@ -94,48 +116,140 @@ export const record_vote_for_root_resolution = ({
   }
 }
 
-// Settles one fetch and returns its network events: a block_fork_detected
-// when the fetched block forks a known root, then any conflicts the held votes
-// show once replayed. A block published while the fetch was in flight
-// resolves the hash too.
+// The fetch-log record of one completed fetch: its timing, the principal
+// votes held for it, what each peer asked answered and, once resolved, where
+// the block sits.
+const build_root_resolution_fetch = ({
+  state,
+  block_hash,
+  held_votes,
+  fetch_attempts,
+  known
+}) => {
+  const votes = [...(held_votes?.values() ?? [])]
+  return {
+    block_hash,
+    is_resolved: Boolean(known),
+    first_vote_at_ms: votes.length
+      ? Math.min(...votes.map(({ received_at_ms }) => received_at_ms))
+      : null,
+    requested_at_ms: state.requested_at_ms.get(block_hash),
+    completed_at_ms: Date.now(),
+    principal_votes: votes.map(
+      ({ representative_account, is_final, is_rebroadcast }) => ({
+        representative_account,
+        is_final,
+        is_rebroadcast
+      })
+    ),
+    maximum_vote_bundle_size: Math.max(
+      0,
+      ...votes.map(({ block_hashes }) => block_hashes.length)
+    ),
+    fetch_attempts,
+    // Records sharing this window share one cap, so a reader can tell which
+    // windows reached it and hold a sample.
+    fetch_log_window_started_at_ms: state.minute.started_at_ms,
+    ...(known && {
+      root: known.root,
+      previous: known.previous,
+      block_source: known.block_source
+    })
+  }
+}
+
+// Hands a fetch-log record to on_root_resolution_fetch within the per-minute
+// cap for its kind, else counts it skipped.
+const log_root_resolution_fetch = ({
+  state,
+  root_resolution_fetch,
+  on_root_resolution_fetch
+}) => {
+  const { minute, counts } = state
+  if (root_resolution_fetch.is_resolved) {
+    if (minute.resolved_logged_count >= RESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE) {
+      counts.resolved_fetch_log_skipped_count += 1
+      return
+    }
+    minute.resolved_logged_count += 1
+  } else {
+    if (
+      minute.unresolved_logged_count >= UNRESOLVED_FETCH_LOG_MAXIMUM_PER_MINUTE
+    ) {
+      counts.unresolved_fetch_log_skipped_count += 1
+      return
+    }
+    minute.unresolved_logged_count += 1
+  }
+  on_root_resolution_fetch(root_resolution_fetch)
+}
+
+// Settles one fetch, logs it, and returns its network events: a
+// block_fork_detected when the fetched block forks a known root, then any
+// conflicts the held votes show once replayed. A block published while the
+// fetch was in flight resolves the hash too.
 const complete_fetch = ({
   state,
   fork_index,
   vote_conflicts,
+  on_root_resolution_fetch,
   block_hash,
-  block
+  block_event,
+  fetch_attempts
 }) => {
   state.in_flight_hashes.delete(block_hash)
   const held_votes = state.held_votes_by_hash.get(block_hash)
   state.held_votes_by_hash.delete(block_hash)
+  const { fetch_attempts_by_outcome } = state.minute
+  for (const { attempt_outcome } of fetch_attempts) {
+    fetch_attempts_by_outcome[attempt_outcome] =
+      (fetch_attempts_by_outcome[attempt_outcome] ?? 0) + 1
+  }
 
   const network_events = []
-  if (block) {
-    state.latencies_ms.push(block.received_at_ms - block.requested_at_ms)
+  if (block_event) {
+    state.latencies_ms.push(
+      block_event.received_at_ms - block_event.requested_at_ms
+    )
     network_events.push(
       ...record_published_block({
         fork_index,
-        block,
+        block: block_event,
         block_source: 'requested'
       })
     )
   }
 
   const known = lookup_root({ fork_index, block_hash })
-  if (!known) {
+  if (known) {
+    state.counts.resolved_count += 1
+    for (const vote of held_votes?.values() ?? []) {
+      network_events.push(
+        ...record_vote_for_conflicts({
+          state: vote_conflicts,
+          vote,
+          block_hash: known.block_hash,
+          root: known.root
+        })
+      )
+    }
+  } else {
     state.counts.unresolved_count += 1
-    return network_events
   }
-  state.counts.resolved_count += 1
-  for (const vote of held_votes?.values() ?? []) {
-    network_events.push(
-      ...record_vote_for_conflicts({
-        state: vote_conflicts,
-        vote,
-        block_hash: known.block_hash,
-        root: known.root
-      })
-    )
+
+  // Logged last, so the counts and events above stand whatever the log does.
+  if (!state.is_stopped) {
+    log_root_resolution_fetch({
+      state,
+      root_resolution_fetch: build_root_resolution_fetch({
+        state,
+        block_hash,
+        held_votes,
+        fetch_attempts,
+        known
+      }),
+      on_root_resolution_fetch
+    })
   }
   return network_events
 }
@@ -156,19 +270,22 @@ const take_fetch_slot = ({ state, now_ms }) => {
 
 // Starts fetches for queued hashes whose first vote is at least
 // ROOT_RESOLUTION_FETCH_DELAY_MS old, up to the in-flight cap and the
-// per-second rate. Each completed fetch hands its network events to
-// on_network_events and drains again. Call it after recording votes and on a
-// timer, so a due hash starts even when no vote arrives; it never needs
-// awaiting.
+// per-second rate. Each completed fetch hands its fetch-log record to
+// on_root_resolution_fetch, within the per-minute caps, and its network
+// events to on_network_events, then drains again. Call it after recording
+// votes and on a timer, so a due hash starts even when no vote arrives; it
+// never needs awaiting.
 export const drain_root_resolution_queue = ({
   state,
   node,
   fork_index,
   vote_conflicts,
   on_network_events,
+  on_root_resolution_fetch,
   now_ms = Date.now()
 }) => {
   while (
+    !state.is_stopped &&
     state.queued_hashes.size &&
     state.in_flight_hashes.size < ROOT_RESOLUTION_MAXIMUM_IN_FLIGHT
   ) {
@@ -184,16 +301,18 @@ export const drain_root_resolution_queue = ({
 
     node
       .request_block({ block_hash })
-      .catch(() => null)
-      .then((block) => {
+      .catch(() => ({ block_event: null, fetch_attempts: [] }))
+      .then(({ block_event, fetch_attempts }) => {
         try {
           on_network_events(
             complete_fetch({
               state,
               fork_index,
               vote_conflicts,
+              on_root_resolution_fetch,
               block_hash,
-              block
+              block_event,
+              fetch_attempts
             })
           )
         } finally {
@@ -202,7 +321,8 @@ export const drain_root_resolution_queue = ({
             node,
             fork_index,
             vote_conflicts,
-            on_network_events
+            on_network_events,
+            on_root_resolution_fetch
           })
         }
       })
@@ -244,17 +364,28 @@ const percentile = (sorted, fraction) =>
     ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * fraction))]
     : null
 
-// Counts for the minute record. The request counts are cumulative since the
-// process started; queue depth and in-flight count are current; the latency
-// percentiles cover fetches found since the last call, which resets them.
+// Counts for the minute record. The request and skipped counts are
+// cumulative since the process started; queue depth and in-flight count are
+// current; the latency percentiles and fetch_attempts_by_outcome cover
+// fetches completed since the last call, which resets them and the
+// per-minute fetch-log caps.
 export const get_root_resolution_counts = ({ state }) => {
   const sorted = state.latencies_ms.sort((a, b) => a - b)
   state.latencies_ms = []
+  const { fetch_attempts_by_outcome } = state.minute
+  state.minute = create_minute_counts(Date.now())
   return {
     ...state.counts,
     in_flight_count: state.in_flight_hashes.size,
     queue_depth: state.queued_hashes.size,
     latency_p50_ms: percentile(sorted, 0.5),
-    latency_p99_ms: percentile(sorted, 0.99)
+    latency_p99_ms: percentile(sorted, 0.99),
+    fetch_attempts_by_outcome
   }
+}
+
+// Called as the observer stops, before the node: fetches the stop settles
+// are neither logged as misses nor followed by new ones.
+export const stop_root_resolution = ({ state }) => {
+  state.is_stopped = true
 }

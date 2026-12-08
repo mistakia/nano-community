@@ -7,6 +7,8 @@ import path from 'path'
 import {
   DEGRADED_SIGNAL_MINUTES,
   ensure_data_directory,
+  create_daily_record_writer,
+  prune_daily_records,
   save_observer_state,
   load_observer_state,
   evaluate_degraded,
@@ -204,5 +206,63 @@ describe('network observer state', () => {
       coverage_began_at: START_MS / 1000,
       coverage_ended_at: START_MS / 1000 + 60
     })
+  })
+
+  it('appends records to a file per UTC day and prunes days past 14', async () => {
+    const { minute_records_directory } = ensure_data_directory({
+      data_directory: path.join(directory, 'daily')
+    })
+    const writer = create_daily_record_writer({
+      directory: minute_records_directory,
+      prefix: 'minute-records'
+    })
+    const DAY_MS = 24 * 60 * MINUTE_MS
+    for (const days_back of [15, 14, 13]) {
+      writer.append({
+        record: { days_back },
+        at_ms: START_MS - days_back * DAY_MS
+      })
+    }
+    writer.append({ record: { at: 'first' }, at_ms: START_MS })
+    await writer.flush()
+    writer.append({ record: { at: 'second' }, at_ms: START_MS })
+    await writer.flush()
+    fs.writeFileSync(path.join(minute_records_directory, 'other.ndjson'), '')
+
+    prune_daily_records({ ...writer, now_ms: START_MS })
+
+    const date_of = (days_back) =>
+      new Date(START_MS - days_back * DAY_MS).toISOString().slice(0, 10)
+    expect(fs.readdirSync(minute_records_directory).sort()).to.deep.equal(
+      [
+        `minute-records-${date_of(14)}.ndjson`,
+        `minute-records-${date_of(13)}.ndjson`,
+        `minute-records-${date_of(0)}.ndjson`,
+        'other.ndjson'
+      ].sort()
+    )
+    expect(
+      fs
+        .readFileSync(
+          path.join(
+            minute_records_directory,
+            `minute-records-${date_of(0)}.ndjson`
+          ),
+          'utf8'
+        )
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+    ).to.deep.equal([{ at: 'first' }, { at: 'second' }])
+  })
+
+  it('counts a failed append instead of throwing', async () => {
+    const writer = create_daily_record_writer({
+      directory: path.join(directory, 'missing-directory'),
+      prefix: 'minute-records'
+    })
+    writer.append({ record: { at: 'lost' }, at_ms: START_MS })
+    await writer.flush()
+    expect(writer.write_error_count).to.equal(1)
   })
 })

@@ -17,7 +17,7 @@ export const FINAL_VOTE_INDEX_MAXIMUM_COUNT = 20000
 export const create_fork_index = () => ({
   // block_hash repeats the key so a consumer can hold this one string rather
   // than the copy each vote decodes.
-  root_by_hash: new Map(), // hash -> { block_hash, root, seen_at_ms, block_source }
+  root_by_hash: new Map(), // hash -> { block_hash, root, previous, seen_at_ms, block_source }
   hashes_by_root: new Map(), // root -> [hash] of indexed blocks
   final_voted_at_ms: new Map() // hash -> first final vote seen
 })
@@ -28,11 +28,14 @@ export const create_fork_index = () => ({
 // further valid block on a known root is a fork, and each one is its own
 // occurrence: stored events are immutable.
 export const record_published_block = ({ fork_index, block, block_source }) => {
-  const { block_hash, root, received_at_ms } = block
+  const { block_hash, root, previous, received_at_ms } = block
   if (fork_index.root_by_hash.has(block_hash)) return []
   fork_index.root_by_hash.set(block_hash, {
     block_hash,
     root,
+    // previous equals root for every block but an open one; holding the
+    // root string keeps the entry from retaining a second copy.
+    previous: previous === root ? root : previous,
     seen_at_ms: received_at_ms,
     block_source
   })
