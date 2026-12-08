@@ -161,6 +161,13 @@ describe('report-root-resolution-hours', () => {
     expect(hour).to.include({ restart_count: 1, requested_count: 45 })
   })
 
+  it('counts only hours with the minimum requested count', () => {
+    // Hour 11 reaches 0.2 on 90 fetches; hour 10 has 100 at 0.02.
+    const args = ['--minimum-unresolved-share', '0.2', file_path]
+    expect(run([...args, '--minimum-requested-count', '90']).status).to.equal(0)
+    expect(run([...args, '--minimum-requested-count', '91']).status).to.equal(1)
+  })
+
   it('exits 1 when no hour reaches the minimum unresolved share', () => {
     expect(
       run(['--minimum-unresolved-share', '0.25', file_path]).status

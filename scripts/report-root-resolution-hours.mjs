@@ -8,8 +8,10 @@ import { read_ndjson_files } from '#libs-server/network-observer/read-ndjson-fil
 // minute-record files (<data directory>/minute-records/*.ndjson): how many
 // hashes it fetched, how many no peer returned, and what each peer asked
 // answered. With --minimum-unresolved-share it exits 0 only when some hour
-// reaches that share, so it serves as the wait condition for a busy-period
-// wave.
+// with at least --minimum-requested-count fetches reaches that share, so it
+// serves as the wait condition for a busy-period wave. The count keeps a
+// partial hour, such as the minutes after a restart, from passing on a few
+// misses.
 
 // Cumulative counts in each minute record's root_resolution, reported as
 // per-hour deltas.
@@ -85,19 +87,32 @@ export const summarize_root_resolution_hours = ({ minute_records }) => {
 }
 
 // True when some hour's unresolved share is at least minimum_share.
-export const reaches_unresolved_share = ({ hours, minimum_share }) =>
+export const reaches_unresolved_share = ({
+  hours,
+  minimum_share,
+  minimum_requested_count = 0
+}) =>
   hours.some(
-    ({ unresolved_share }) =>
-      unresolved_share !== null && unresolved_share >= minimum_share
+    ({ unresolved_share, requested_count }) =>
+      unresolved_share !== null &&
+      unresolved_share >= minimum_share &&
+      requested_count >= minimum_requested_count
   )
 
 if (isMain(import.meta.url)) {
   const main = async () => {
     const argv = yargs(hideBin(process.argv))
-      .usage('$0 [--minimum-unresolved-share <share>] <minute-records file>...')
+      .usage(
+        '$0 [--minimum-unresolved-share <share> [--minimum-requested-count <count>]] <minute-records file>...'
+      )
       .option('minimum-unresolved-share', {
         type: 'number',
         describe: 'exit 0 only when some hour reaches this unresolved share'
+      })
+      .option('minimum-requested-count', {
+        type: 'number',
+        default: 0,
+        describe: 'count only hours with at least this many fetches'
       })
       .demandCommand(1)
       .strict()
@@ -110,7 +125,11 @@ if (isMain(import.meta.url)) {
     console.log(JSON.stringify(hours, null, 2))
     const minimum_share = argv['minimum-unresolved-share']
     if (minimum_share !== undefined) {
-      process.exitCode = reaches_unresolved_share({ hours, minimum_share })
+      process.exitCode = reaches_unresolved_share({
+        hours,
+        minimum_share,
+        minimum_requested_count: argv['minimum-requested-count']
+      })
         ? 0
         : 1
     }
