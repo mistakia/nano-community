@@ -41,7 +41,8 @@ import {
   record_vote_for_root_resolution,
   drain_root_resolution_queue,
   prune_root_resolution_state,
-  get_root_resolution_counts
+  get_root_resolution_counts,
+  stop_root_resolution
 } from '#libs-server/network-observer/resolve-vote-roots.mjs'
 import {
   create_fork_probe_state,
@@ -63,6 +64,8 @@ import {
 } from '#libs-server/network-observer/detect-peer-signature-invalid.mjs'
 import {
   ensure_data_directory,
+  create_daily_record_writer,
+  prune_daily_records,
   save_observer_state,
   load_observer_state,
   evaluate_degraded,
@@ -83,9 +86,8 @@ const BOOTSTRAP_PEER_LOOKBACK_SECONDS = 24 * 60 * 60
 const NANO_PROTOCOL_PORT = 7075
 
 // --dry-run observes and spools into its own directory but never drains,
-// signals or reports, so a soak writes nothing outside that directory. It
-// appends each minute's record to minutes.ndjson there. --duration-hours N
-// stops the process after N hours.
+// signals or reports, so a soak writes nothing outside that directory.
+// --duration-hours N stops the process after N hours.
 const is_dry_run = process.argv.includes('--dry-run')
 const duration_argument_index = process.argv.indexOf('--duration-hours')
 const duration_hours =
@@ -98,9 +100,27 @@ const configured_data_directory =
 const data_directory = is_dry_run
   ? `${configured_data_directory}-dry-run`
   : configured_data_directory
-const minutes_file = `${data_directory}/minutes.ndjson`
-const { spool_directory, state_file, principal_cache_file } =
-  ensure_data_directory({ data_directory })
+const {
+  spool_directory,
+  minute_records_directory,
+  root_resolution_fetches_directory,
+  state_file,
+  principal_cache_file
+} = ensure_data_directory({ data_directory })
+// Each minute record, and each logged root-resolution fetch, goes to a file
+// per UTC day kept 14 days, in live and dry runs alike.
+const minute_records_writer = create_daily_record_writer({
+  directory: minute_records_directory,
+  prefix: 'minute-records'
+})
+const root_resolution_fetches_writer = create_daily_record_writer({
+  directory: root_resolution_fetches_directory,
+  prefix: 'root-resolution-fetches'
+})
+const daily_record_writers = [
+  minute_records_writer,
+  root_resolution_fetches_writer
+]
 const bootstrap_peers_cache_file = `${data_directory}/bootstrap-peers.json`
 
 // Representative peers seen in telemetry over the last day, on the protocol
@@ -181,7 +201,12 @@ const main = async () => {
       node,
       fork_index,
       vote_conflicts,
-      on_network_events: emit_and_queue_fork_probes
+      on_network_events: emit_and_queue_fork_probes,
+      on_root_resolution_fetch: (root_resolution_fetch) =>
+        root_resolution_fetches_writer.append({
+          record: root_resolution_fetch,
+          at_ms: root_resolution_fetch.completed_at_ms
+        })
     })
 
   // Account -> the same string, so a lookup also interns the account for the
@@ -375,6 +400,7 @@ const main = async () => {
     const minute_record = {
       type: 'minute',
       at_ms: now_ms,
+      observer_started_at_ms: started_at_ms,
       peer_count,
       principal_count: liveness.principal_accounts.length,
       principal_voting_share,
@@ -386,6 +412,10 @@ const main = async () => {
         state: minority_final_votes
       }),
       root_resolution: get_root_resolution_counts({ state: root_resolution }),
+      daily_record_write_error_count: daily_record_writers.reduce(
+        (sum, writer) => sum + writer.write_error_count,
+        0
+      ),
       fork_probe: get_fork_probe_counts({ state: fork_probe }),
       event_counts,
       event_loop_lag_p99_ms: minute_event_loop_delay.percentile(99) / 1e6,
@@ -394,8 +424,10 @@ const main = async () => {
     }
     minute_event_loop_delay.reset()
     log(JSON.stringify(minute_record))
-    if (is_dry_run) {
-      fs.appendFileSync(minutes_file, JSON.stringify(minute_record) + '\n')
+    minute_records_writer.append({ record: minute_record, at_ms: now_ms })
+    for (const writer of daily_record_writers) {
+      await writer.flush()
+      prune_daily_records({ ...writer, now_ms })
     }
   }
 
@@ -480,10 +512,12 @@ const main = async () => {
     is_stopping = true
     log(`stopping on ${signal}`)
     for (const timer of timers) clearInterval(timer)
+    stop_root_resolution({ state: root_resolution })
     node.stop()
     save_state(Date.now())
     spool.rotate()
     await drain_spool()
+    for (const writer of daily_record_writers) await writer.flush()
     await db.destroy()
     process.exit(0)
   }

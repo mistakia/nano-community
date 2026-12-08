@@ -118,9 +118,10 @@ describe('network observer fork index', () => {
       block_source: 'requested'
     })
     expect(network_event.evidence.block_source).to.equal('requested')
-    expect(fork_index.root_by_hash.get(HASH_TWO).block_source).to.equal(
-      'requested'
-    )
+    expect(fork_index.root_by_hash.get(HASH_TWO)).to.include({
+      block_source: 'requested',
+      previous: ROOT
+    })
   })
 
   it('gives a second event for a third block and leaves the first row unchanged', async () => {

@@ -9767,9 +9767,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"nano-node-light@mistakia/nano-node-light#43a7cf9817579e613a743c47be50dd041f1f150e":
+"nano-node-light@mistakia/nano-node-light#c71a31eea9d8b4932a5a7322ead7d8540e226500":
   version: 0.0.1
-  resolution: "nano-node-light@https://github.com/mistakia/nano-node-light.git#commit=43a7cf9817579e613a743c47be50dd041f1f150e"
+  resolution: "nano-node-light@https://github.com/mistakia/nano-node-light.git#commit=c71a31eea9d8b4932a5a7322ead7d8540e226500"
   dependencies:
     "@trashman/ed25519-blake2b": "npm:^0.0.9"
     debug: "npm:^4.3.4"
@@ -9778,7 +9778,7 @@ __metadata:
   dependenciesMeta:
     "@trashman/ed25519-blake2b":
       built: true
-  checksum: 10/1798fc16281ee7cd96ac92f578a4ad228a6806b254c974de4f633fa6ef61965b7f0d3bf953a113c42e6d59ae1251450af0fe7107b9f3b0b0b9cc3beda108765f
+  checksum: 10/de883b90b14540517b4df9d861b5be3920d0849c235853a9142d3fa0ec15252bf2f84dedef8f7490dc2974ae8aadb4d910b608d48413c5f14243eab2a4885227
   languageName: node
   linkType: hard
 
@@ -11734,7 +11734,7 @@ __metadata:
     mocha: "npm:^10.4.0"
     morgan: "npm:^1.10.0"
     morgan-debug: "npm:^2.0.0"
-    nano-node-light: "mistakia/nano-node-light#43a7cf9817579e613a743c47be50dd041f1f150e"
+    nano-node-light: "mistakia/nano-node-light#c71a31eea9d8b4932a5a7322ead7d8540e226500"
     nano-signed-message: "npm:0.1.0"
     nib: "npm:^1.2.0"
     nock: "npm:^13.5.4"
