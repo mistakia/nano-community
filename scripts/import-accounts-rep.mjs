@@ -1,155 +1,114 @@
 import debug from 'debug'
-import dayjs from 'dayjs'
+import fetch from 'node-fetch'
 
-import { rpc, isMain, wait } from '#common'
+import { isMain, nanodb_keep_alive_agent } from '#common'
+import config from '#config'
 import report_job from '#libs-server/report-job.mjs'
 import { seconds_to_date } from '#libs-server/epoch-seconds.mjs'
-import { BURN_ACCOUNT } from '#constants'
 import db from '#db'
 
 const logger = debug('import-accounts-rep')
 
-const observed_at = seconds_to_date(Math.round(Date.now() / 1000))
+// 1 Nano in raw. The delegator snapshot has always been accounts at or above
+// this, and nanodb's /accounts/delegators endpoint filters on it.
+export const DELEGATOR_MIN_BALANCE = '1000000000000000000000000000000'
+const PAGE_SIZE = 20000
+const PAGE_TIMEOUT_MS = 60000
+const IMPORT_TIMEOUT_MS = 10 * 60 * 1000
 
-// `ledger` is served only by the trusted full node (rpc.ledger uses
-// trustedAddresses) -- there is no proxy fallback. That node's disk is
-// contended, so under load a 5000-account page can be slow to answer or slow
-// to send its multi-MB body, well past the 20s RPC default. Give each page a
-// long per-phase timeout (node-fetch applies it to the headers and again to
-// the body), retry a failed page with a bounded backoff so a refused
-// connection still throws within ~100s, and cap the whole run in main so a
-// degraded node can never stack overlapping hourly runs.
-const LEDGER_REQUEST_TIMEOUT_MS = 90000
-const LEDGER_RETRY_BACKOFF_MS = [10000, 30000, 60000]
-const LEDGER_IMPORT_TIMEOUT_MS = 40 * 60 * 1000
+const fetch_delegator_page = async ({ after_account = '', page_size }) => {
+  const search_params = new URLSearchParams({
+    min_balance: DELEGATOR_MIN_BALANCE,
+    limit: String(page_size)
+  })
+  if (after_account) search_params.set('after_account', after_account)
 
-export const fetch_ledger_page = async ({
-  ledger_request_params,
-  request_ledger_page = rpc.ledger,
-  wait_before_retry = wait
-}) => {
-  let response
-  for (let attempt = 0; attempt <= LEDGER_RETRY_BACKOFF_MS.length; attempt++) {
-    const attempt_started_at = Date.now()
-    response = await request_ledger_page({
-      ...ledger_request_params,
-      timeout: LEDGER_REQUEST_TIMEOUT_MS
-    })
-    if (response && !response.error) {
-      return response
-    }
-
-    if (attempt < LEDGER_RETRY_BACKOFF_MS.length) {
-      const delay = LEDGER_RETRY_BACKOFF_MS[attempt]
-      logger(
-        `ledger page at ${ledger_request_params.account} failed after ${
-          Date.now() - attempt_started_at
-        }ms (${response ? response.error : 'Empty RPC Response'}); retry ${
-          attempt + 1
-        }/${LEDGER_RETRY_BACKOFF_MS.length} in ${delay}ms`
-      )
-      await wait_before_retry(delay)
-    }
+  const response = await fetch(
+    `${config.nanodbAPI}/accounts/delegators?${search_params}`,
+    { agent: nanodb_keep_alive_agent, timeout: PAGE_TIMEOUT_MS }
+  )
+  if (!response.ok) {
+    throw new Error(`nanodb delegators returned ${response.status}`)
   }
-
-  throw new Error(response ? response.error : 'Empty RPC Response')
+  return response.json()
 }
 
-const importAccountsRep = async ({
-  hours,
-  threshold = '1000000000000000000000000000000'
+const fetch_delegators = async ({ page_size }) => {
+  const rows = []
+  let after_account = ''
+
+  while (true) {
+    const page = await fetch_delegator_page({ after_account, page_size })
+    if (!Array.isArray(page)) {
+      throw new Error('nanodb delegators returned a non-array body')
+    }
+    rows.push(...page)
+    logger(`fetched ${page.length} rows (${rows.length} total)`)
+
+    if (page.length < page_size) break
+    after_account = page[page.length - 1].account
+  }
+
+  // An empty body means the endpoint or the floor is wrong; replacing the
+  // snapshot with nothing would wipe a table the site serves from.
+  if (rows.length === 0) {
+    throw new Error('nanodb returned no delegators')
+  }
+
+  return rows
+}
+
+export const importAccountsRep = async ({
+  page_size = PAGE_SIZE,
+  observed_at = new Date()
 } = {}) => {
-  // get accounts modified since, above 1 Nano
+  const rows = await fetch_delegators({ page_size })
 
-  const batchSize = 5000
-  let index = 0
-  let addressCount = 0
-  let returnedAddresses = []
-  let account = BURN_ACCOUNT
+  const inserts = rows.map((row) => ({
+    account: row.account,
+    representative: row.representative,
+    balance: row.balance,
+    observed_at
+  }))
 
-  const opts = {
-    count: batchSize,
-    threshold
-  }
-
-  if (hours) {
-    opts.modified_since = dayjs().subtract(hours, 'hours').unix()
-  }
-
-  logger(opts)
-
-  do {
-    logger(
-      `Fetching accounts from ${index} to ${index + batchSize} (${account})`
-    )
-
-    const rpcResponse = await fetch_ledger_page({
-      ledger_request_params: {
-        ...opts,
-        account,
-        representative: true
-      }
-    })
-
-    const { accounts } = rpcResponse
-    const addresses = Object.keys(accounts)
-    addressCount = addresses.length
-    returnedAddresses = [...addresses, ...returnedAddresses]
-    logger(`${addressCount} accounts returned`)
-
-    const inserts = []
-    for (const address in accounts) {
-      const { representative, balance } = accounts[address]
-      inserts.push({
-        account: address,
-        representative,
-        balance,
-        observed_at
-      })
+  // Replace the snapshot in one transaction: a run that fails partway leaves
+  // the previous snapshot intact rather than a half-written one.
+  await db.transaction(async (trx) => {
+    for (let i = 0; i < inserts.length; i += 5000) {
+      const chunk = inserts.slice(i, i + 5000)
+      await trx('accounts_delegators')
+        .insert(chunk)
+        .onConflict('account')
+        .merge()
     }
+    await trx('accounts_delegators').whereNot({ observed_at }).del()
+  })
 
-    await db('accounts_delegators')
-      .insert(inserts)
-      .onConflict('account')
-      .merge()
-
-    index += batchSize
-    account = addresses[addressCount - 1]
-  } while (addressCount === batchSize)
-
-  // delete if its not filtered by modified_timestamp
-  // addresses not returned are below the threshold
-  if (!hours) {
-    for (let i = 0; i < returnedAddresses.length; i = i + batchSize) {
-      const addresses = returnedAddresses.slice(i, i + batchSize)
-      await db('accounts_delegators')
-        .whereNot({ observed_at })
-        .whereNotIn('account', addresses)
-        .del()
-    }
-  }
+  return { accounts: inserts.length }
 }
 
 if (isMain(import.meta.url)) {
   debug.enable('import-accounts-rep')
   const main = async () => {
     const start_time = Date.now()
+    const observed_at = seconds_to_date(Math.round(Date.now() / 1000))
     let error
     let import_timer
+
     try {
       await Promise.race([
-        importAccountsRep(),
+        importAccountsRep({ observed_at }),
         new Promise((resolve, reject) => {
           import_timer = setTimeout(
             () =>
               reject(
                 new Error(
-                  `ledger import passed its ${
-                    LEDGER_IMPORT_TIMEOUT_MS / 60000
+                  `delegator import passed its ${
+                    IMPORT_TIMEOUT_MS / 60000
                   } minute timeout`
                 )
               ),
-            LEDGER_IMPORT_TIMEOUT_MS
+            IMPORT_TIMEOUT_MS
           )
         })
       ])

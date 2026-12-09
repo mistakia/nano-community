@@ -1,5 +1,4 @@
 import config from '#config'
-import { BURN_ACCOUNT } from '#constants'
 import request from './request.mjs'
 import { encode_nano_base32, decode_nano_base32 } from './nano-base-32.mjs'
 
@@ -83,16 +82,13 @@ const is_terminal_rpc_error = (res) => {
   return TERMINAL_RPC_ERRORS.some((re) => re.test(res.error))
 }
 
-const rpcRequest = async (
-  data,
-  { url, trusted = false, timeout = 20000 } = {}
-) => {
+const rpcRequest = async (data, { url, timeout = 20000 } = {}) => {
   if (url) {
     const options = { url, timeout, ...POST(data) }
     return request(options)
   }
 
-  const addresses = trusted ? config.trustedAddresses : config.rpcAddresses
+  const addresses = config.rpcAddresses
   // iterate through rpc nodes until success
   let res
   for (let i = 0; i < addresses.length; i++) {
@@ -168,30 +164,6 @@ const rpcRepresentatives = ({ url } = {}) => {
   return rpcRequest(data, { url })
 }
 
-const rpcLedger = ({
-  url,
-  account = BURN_ACCOUNT,
-  count = 1,
-  threshold = 100000000000000000,
-  modified_since,
-  representative = false,
-  pending = false,
-  weight = false,
-  timeout
-} = {}) => {
-  const data = {
-    action: 'ledger',
-    pending,
-    representative,
-    weight,
-    account,
-    threshold,
-    count,
-    modified_since
-  }
-  return rpcRequest(data, { url, trusted: true, timeout })
-}
-
 const rpcBlockInfo = ({ url, hash } = {}) => {
   const data = {
     action: 'block_info',
@@ -237,7 +209,6 @@ export const rpc = {
   blockInfo: rpcBlockInfo,
   blocksInfo: rpcBlocksInfo,
   representatives: rpcRepresentatives,
-  ledger: rpcLedger,
   accountWeight: rpcAccountWeight
 }
 
