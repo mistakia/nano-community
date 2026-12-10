@@ -98,7 +98,8 @@
     ]
   },
   "resolutions": {
-    "nib/stylus": "0.56.0"
+    "nib/stylus": "0.56.0",
+    "css-what@npm:^6.0.1": "8.1.0"
   },
   "dependencies": {
     "@mui/base": "^5.0.0-dev.20240529-082515-213b5e33ab",
