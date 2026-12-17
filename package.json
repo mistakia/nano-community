@@ -154,7 +154,7 @@
     "react-redux": "^9.2.0",
     "react-router": "^6.28.1",
     "react-router-dom": "^6.28.1",
-    "react-table": "mistakia/react-table#48fc603f0afe9ce22974b7bad272025fc880e892",
+    "react-table": "mistakia/react-table#b53eb1cb346d595b507fe7aa90ea0c18bde93ba5",
     "redux": "^5.0.1",
     "redux-first-history": "^5.2.0",
     "redux-saga": "^1.4.2",
