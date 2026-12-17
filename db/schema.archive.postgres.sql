@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS public.representatives_telemetry (
   block_behind         integer NOT NULL,
   cemented_count       integer NOT NULL,
   cemented_behind      integer NOT NULL,
-  account_count        integer NOT NULL,
+  account_count        integer,
   unchecked_count      integer NOT NULL,
   bandwidth_cap        integer NOT NULL,
   peer_count           integer NOT NULL,
@@ -72,14 +72,21 @@ CREATE TABLE IF NOT EXISTS public.representatives_telemetry (
 );
 SELECT create_hypertable('public.representatives_telemetry', 'observed_at',
   chunk_time_interval => INTERVAL '30 days', if_not_exists => TRUE);
-CREATE UNIQUE INDEX IF NOT EXISTS representatives_telemetry_account_node_ts_uniq
-  ON public.representatives_telemetry (account, node_id, observed_at);
+-- One row per report: a node can be attributed to several accounts, and
+-- before 2025-05 the collector wrote one row per interface (address, port).
+-- NULLS NOT DISTINCT so an unattributed (NULL account) report cannot be
+-- inserted twice by a replay or re-import.
+CREATE UNIQUE INDEX IF NOT EXISTS representatives_telemetry_report_uniq
+  ON public.representatives_telemetry (account, node_id, observed_at, address, port)
+  NULLS NOT DISTINCT;
 CREATE INDEX IF NOT EXISTS representatives_telemetry_node_ts
   ON public.representatives_telemetry (node_id, observed_at);
 COMMENT ON COLUMN public.representatives_telemetry.reported_at IS
   'When the node stamped its telemetry message.';
 COMMENT ON COLUMN public.representatives_telemetry.observed_at IS
   'When nano.community collected the telemetry.';
+COMMENT ON COLUMN public.representatives_telemetry.account_count IS
+  'NULL when unknown: older telemetry exports did not carry it.';
 
 -- History only: the VPS collapsed this table on 2026-05-19 and nothing
 -- writes it. Unique on (node_id, observed_at); account is backfilled from
