@@ -314,7 +314,7 @@ CREATE TABLE IF NOT EXISTS public.representatives_telemetry (
   block_behind         integer NOT NULL,
   cemented_count       integer NOT NULL,
   cemented_behind      integer NOT NULL,
-  account_count        integer NOT NULL,
+  account_count        integer,
   unchecked_count      integer NOT NULL,
   bandwidth_cap        integer NOT NULL,
   peer_count           integer NOT NULL,
@@ -448,8 +448,12 @@ SELECT create_hypertable(
 -- 5. Hypertable unique constraints (must include the time column).
 CREATE UNIQUE INDEX IF NOT EXISTS representatives_uptime_account_ts_uniq
   ON public.representatives_uptime (account, observed_at);
-CREATE UNIQUE INDEX IF NOT EXISTS representatives_telemetry_account_node_ts_uniq
-  ON public.representatives_telemetry (account, node_id, observed_at);
+-- One row per telemetry report: a node reports once per interface, so address
+-- and port are part of the key. NULLS NOT DISTINCT so an unattributed (NULL
+-- account) report cannot be inserted twice.
+CREATE UNIQUE INDEX IF NOT EXISTS representatives_telemetry_report_uniq
+  ON public.representatives_telemetry (account, node_id, observed_at, address, port)
+  NULLS NOT DISTINCT;
 CREATE UNIQUE INDEX IF NOT EXISTS accounts_meta_account_ts_uniq
   ON public.accounts_meta (account, observed_at);
 
