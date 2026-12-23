@@ -94,20 +94,15 @@ const main = async () => {
         last_cycle_completed_at
       }
       log(JSON.stringify({ type: 'heartbeat', ...payload }))
+      // One report per tick. The health summary is the goal check, so a tick
+      // with no alarms is a verified success and a tick with alarms a failure.
       await report_job({
         job_id: JOB_ID,
-        outcome: 'alive',
+        outcome: alarms.length ? 'failure' : 'success',
+        reason: alarms.length ? alarms.join('; ') : undefined,
         schedule: `${HEARTBEAT_MINUTES}m`,
         payload
       })
-      if (alarms.length) {
-        await report_job({
-          job_id: JOB_ID,
-          outcome: 'failure',
-          reason: alarms.join('; '),
-          payload
-        })
-      }
     } catch (error) {
       const description = describe_internal_error(error)
       log(`heartbeat failed: ${description}`)
