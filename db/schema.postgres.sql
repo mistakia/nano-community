@@ -541,8 +541,13 @@ CREATE TABLE IF NOT EXISTS public.site_events (
   is_bot_user_agent          boolean NOT NULL DEFAULT false,
   device_type                text NOT NULL,
   page_response_milliseconds integer,
+  content_ready_milliseconds integer,
   event_details              jsonb
 );
+-- Added 2026-12-25 for page_content_ready; re-applied for databases created
+-- before it.
+ALTER TABLE public.site_events
+  ADD COLUMN IF NOT EXISTS content_ready_milliseconds integer;
 CREATE INDEX IF NOT EXISTS site_events_occurred_at_idx
   ON public.site_events (occurred_at);
 CREATE INDEX IF NOT EXISTS site_events_name_occurred_at_idx

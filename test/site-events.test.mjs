@@ -140,4 +140,51 @@ describe('API /site-events', () => {
       source: 'main.js'
     })
   })
+
+  const post_event = (body) =>
+    chai
+      .request(server)
+      .post('/api/site-events')
+      .set('User-Agent', DESKTOP_UA)
+      .send({ request_path: '/', ...body })
+
+  it('stores content_ready_milliseconds on page_content_ready', async () => {
+    const response = await post_event({
+      site_event_name: 'page_content_ready',
+      content_ready_milliseconds: 1834.6
+    })
+    expect(response).to.have.status(201)
+    const row = await knex('site_events').first()
+    expect(row.site_event_name).to.equal('page_content_ready')
+    expect(row.content_ready_milliseconds).to.equal(1835)
+    expect(row.page_response_milliseconds).to.equal(null)
+  })
+
+  it('stores a negative content-ready time as null', async () => {
+    await post_event({
+      site_event_name: 'page_content_ready',
+      content_ready_milliseconds: -5
+    })
+    const row = await knex('site_events').first()
+    expect(row.content_ready_milliseconds).to.equal(null)
+  })
+
+  it('clamps a content-ready time above the load-time maximum', async () => {
+    await post_event({
+      site_event_name: 'page_content_ready',
+      content_ready_milliseconds: 9_000_000
+    })
+    const row = await knex('site_events').first()
+    expect(row.content_ready_milliseconds).to.equal(300000)
+  })
+
+  it('ignores content_ready_milliseconds on a page view', async () => {
+    await post_page_view({
+      page_response_milliseconds: 812,
+      content_ready_milliseconds: 1200
+    })
+    const row = await knex('site_events').first()
+    expect(row.page_response_milliseconds).to.equal(812)
+    expect(row.content_ready_milliseconds).to.equal(null)
+  })
 })

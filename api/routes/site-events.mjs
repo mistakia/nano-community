@@ -8,7 +8,23 @@ import { isbot } from 'isbot'
 
 const router = express.Router()
 
-const ALLOWED_EVENT_NAMES = new Set(['page_view', 'client_error'])
+const ALLOWED_EVENT_NAMES = new Set([
+  'page_view',
+  'page_content_ready',
+  'client_error'
+])
+
+// Matches base's collector (server/routes/site-events.mjs), so both sites store
+// the same value for the same input.
+const MAX_PAGE_RESPONSE_MILLISECONDS = 300_000
+
+// A navigation-timing number, server-coerced: a non-number or negative value
+// is dropped, anything else rounded and clamped.
+const sanitize_milliseconds = (value) => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  if (value < 0) return null
+  return Math.min(Math.round(value), MAX_PAGE_RESPONSE_MILLISECONDS)
+}
 
 // Paths that carry identifying values are normalized before storage so
 // analysis never stores a spendable Nano address or a block hash. The regexes
@@ -95,6 +111,7 @@ router.post('/', async (req, res) => {
       referrer_host = null,
       referral_tag = null,
       page_response_milliseconds = null,
+      content_ready_milliseconds = null,
       event_details = null
     } = req.body || {}
 
@@ -120,7 +137,15 @@ router.post('/', async (req, res) => {
       is_authenticated: Boolean(req.auth),
       is_bot_user_agent: isbot(user_agent),
       device_type: device_type_for(user_agent),
-      page_response_milliseconds: page_response_milliseconds || null,
+      page_response_milliseconds: sanitize_milliseconds(
+        page_response_milliseconds
+      ),
+      // The landing page's wait until its content column shows no loading
+      // placeholder (src/core/content-ready.js), on page_content_ready only.
+      content_ready_milliseconds:
+        site_event_name === 'page_content_ready'
+          ? sanitize_milliseconds(content_ready_milliseconds)
+          : null,
       event_details: event_details || null
     })
 

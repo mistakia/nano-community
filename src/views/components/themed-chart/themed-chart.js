@@ -67,6 +67,12 @@ export function use_chart_scheme() {
   return use_color_theme().scheme
 }
 
+// echarts draws its loading spinner on the canvas, which leaves nothing in the
+// DOM, so a wrapper carries the content-ready marker while showLoading is set
+// (src/core/content-ready.js). Every caller's showLoading is its data request's
+// pending flag, cleared on failure. The marker sits on a box-less wrapper, not
+// the chart's className, because echarts-for-react re-creates the chart when
+// its className changes.
 export default function ThemedChart({ echarts, ...props }) {
   const scheme = use_chart_scheme()
   if (!registered.has(echarts)) {
@@ -75,14 +81,19 @@ export default function ThemedChart({ echarts, ...props }) {
   }
 
   return (
-    <ReactEChartsCore
-      echarts={echarts}
-      theme={scheme === 'dark' ? DARK_THEME_NAME : undefined}
-      {...props}
-    />
+    <div
+      className={props.showLoading ? 'skeleton-block' : undefined}
+      style={{ display: 'contents' }}>
+      <ReactEChartsCore
+        echarts={echarts}
+        theme={scheme === 'dark' ? DARK_THEME_NAME : undefined}
+        {...props}
+      />
+    </div>
   )
 }
 
 ThemedChart.propTypes = {
-  echarts: PropTypes.object.isRequired
+  echarts: PropTypes.object.isRequired,
+  showLoading: PropTypes.bool
 }

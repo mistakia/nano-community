@@ -29,6 +29,8 @@ export default class AccountBlocksSummary extends React.Component {
     return (
       <div className='blocks__summary'>
         <TableContainer>
+          {/* No skeleton-block: this renders inside a collapsed section of the
+              account page, which a landing visitor does not see. */}
           {is_loading && <LinearProgress />}
           <Table size='small'>
             <TableHead>

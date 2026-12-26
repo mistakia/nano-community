@@ -166,6 +166,18 @@ export function accounts_reducer(state = initial_state, { payload, type }) {
         state.setIn(account_key, updated_account)
       })
 
+    // A failed summary or per-day read clears its loading flag, so the view
+    // shows its empty state instead of a placeholder that never ends.
+    case accountsActions.GET_ACCOUNT_BLOCKS_SUMMARY_FAILED:
+      return state.setIn(
+        [
+          'items',
+          payload.params.account,
+          `account_is_loading_blocks_${payload.params.type}_summary`
+        ],
+        false
+      )
+
     case accountsActions.GET_ACCOUNT_BALANCE_HISTORY_PENDING:
       return state.withMutations((state) => {
         const account_key = ['items', payload.params.account]
@@ -234,6 +246,12 @@ export function accounts_reducer(state = initial_state, { payload, type }) {
         })
         state.setIn(account_key, updated_account)
       })
+
+    case accountsActions.GET_ACCOUNT_BLOCKS_PER_DAY_FAILED:
+      return state.setIn(
+        ['items', payload.params.account, 'account_is_loading_blocks_per_day'],
+        false
+      )
 
     case accountsActions.GET_ACCOUNT_DELEGATION_HISTORY_PENDING:
       return state.withMutations((state) => {

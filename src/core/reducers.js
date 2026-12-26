@@ -16,10 +16,10 @@ import { nanodb_reducer } from './nanodb'
 import { api_reducer } from './api'
 import { data_views_reducer } from './data-views'
 import { data_view_request_reducer } from './data-view-request/reducer'
-import { nostr_identity_reducer } from './nostr-identity'
-import { task_board_reducer } from './task-board'
 
-const rootReducer = (router) =>
+// route_reducers are those a route chunk registers when it loads
+// (register_route_state in ./store.js), kept out of every other page's bundle.
+const rootReducer = (router, route_reducers = {}) =>
   combineReducers({
     router,
     app: appReducer,
@@ -38,8 +38,7 @@ const rootReducer = (router) =>
     api: api_reducer,
     data_views: data_views_reducer,
     data_view_request: data_view_request_reducer,
-    nostr_identity: nostr_identity_reducer,
-    task_board: task_board_reducer
+    ...route_reducers
   })
 
 export default rootReducer

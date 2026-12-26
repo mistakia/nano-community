@@ -74,7 +74,7 @@ export default class RepresentativeAlerts extends React.Component {
             </TableHead>
             <TableBody>
               {representatives_is_loading && (
-                <TableRow>
+                <TableRow className='skeleton-block'>
                   <TableCell>
                     <Skeleton height={30} />
                   </TableCell>

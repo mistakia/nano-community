@@ -8,6 +8,8 @@
 // browser identifies itself with a user agent containing "ReactSnap").
 // Analytics must never break a page, so every failure is swallowed.
 
+import { watch_landing_content_ready } from './content-ready.js'
+
 const SITE_EVENTS_URL = '/api/site-events'
 
 let first_page_view_sent = false
@@ -86,7 +88,7 @@ const load_time_milliseconds = () => {
 }
 
 // The landing page view carries the referrer host, the ?ref= tag and the
-// navigation-to-load time, then strips only ?ref= (keeping other params and the
+// navigation-to-load time, starts the content-ready watch, then strips only ?ref= (keeping other params and the
 // #anchor doc pages scroll to) so it never leaks onward.
 const send_first_page_view = (location) => {
   const request_path = location.pathname
@@ -105,6 +107,15 @@ const send_first_page_view = (location) => {
   // Read one task after the load event: the browser fills loadEventEnd only
   // once every load handler has returned, so a read inside the handler sees 0.
   const send_next_task = () => setTimeout(send, 0)
+  // The landing view also reports when its content appeared.
+  watch_landing_content_ready({
+    on_ready: (content_ready_milliseconds) =>
+      post({
+        site_event_name: 'page_content_ready',
+        request_path,
+        content_ready_milliseconds
+      })
+  })
   if (document.readyState === 'complete') {
     send_next_task()
   } else {

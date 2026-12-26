@@ -26,6 +26,8 @@ export default function RepresentativeDelegators({ account }) {
 
   return (
     <TableContainer className='representative__delegators'>
+      {/* No skeleton-block: this renders inside a collapsed section, and its
+          request is the one the account page's progress bar marks. */}
       {is_loading && <LinearProgress />}
       <Table size='small'>
         <TableHead>

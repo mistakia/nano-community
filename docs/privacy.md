@@ -21,6 +21,7 @@ Each page view stores one row containing:
 - whether the browser is an automated bot
 - a coarse device class: desktop, mobile or tablet
 - on the first page view, the time from navigation start to page load
+- on the first page view, the time from navigation start until the page's content has appeared
 - client errors, storing only the error message and source
 
 ## What is never stored

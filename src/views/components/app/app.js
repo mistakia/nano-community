@@ -29,7 +29,11 @@ export default class App extends React.Component {
   render() {
     return (
       <>
-        <Routes />
+        {/* The page column content-ready watches (src/core/content-ready.js).
+            display: contents gives it no box, so layout is unchanged. */}
+        <div className='page-content-container' style={{ display: 'contents' }}>
+          <Routes />
+        </div>
         <Menu />
         <Notification />
       </>

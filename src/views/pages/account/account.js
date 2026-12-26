@@ -113,7 +113,13 @@ export default function AccountPage({
           <div className='account__section account__address'>
             <span className='section__label'>Account Address</span>
             <div>
-              {account.account || <Skeleton animation='wave' width='90%' />}
+              {account.account || (
+                <Skeleton
+                  animation='wave'
+                  width='90%'
+                  className={is_loaded ? undefined : 'skeleton-block'}
+                />
+              )}
             </div>
             {is_loaded && (
               <Tooltip title='click to copy'>
@@ -131,13 +137,21 @@ export default function AccountPage({
                 />
               </div>
             ) : (
-              <Skeleton animation='wave' width='90%' />
+              <Skeleton
+                animation='wave'
+                width='90%'
+                className='skeleton-block'
+              />
             )}
           </div>
         </div>
         <div style={{ minHeight: '4px', width: '100%', marginBottom: '16px' }}>
           {(!is_loaded || is_loading || is_loading_open) && (
-            <LinearProgress color='error' style={{ width: '100%' }} />
+            <LinearProgress
+              color='error'
+              className='skeleton-block'
+              style={{ width: '100%' }}
+            />
           )}
         </div>
         {Boolean(account.representative) && (
@@ -150,6 +164,8 @@ export default function AccountPage({
             <RepresentativeNetwork account={account} />
             <RepresentativeTelemetry account={account} />
             <Collapsible title='Telemetry Charts'>
+              {/* No skeleton-block: this sits in a collapsed section, and its
+                  request is the one the progress bar above already marks. */}
               {is_loading ? (
                 <div style={{ textAlign: 'center', margin: '16px 0' }}>
                   <CircularProgress />
