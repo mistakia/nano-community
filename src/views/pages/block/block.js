@@ -206,9 +206,10 @@ export default class BlockPage extends React.Component {
               </Tooltip>
             )}
           </div>
-          {isLoading && (
+          {isLoading && !block.get('is_failed') && (
             <LinearProgress
               color='error'
+              className='skeleton-block'
               style={{ width: '100%', margin: '32px' }}
             />
           )}

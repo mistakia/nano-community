@@ -24,9 +24,11 @@ export default class GithubDiscussion extends React.Component {
   render() {
     const { discussion } = this.props
 
+    // An id-less discussion is a placeholder, passed only while the read is
+    // pending (task-board/community-discussions.js), so it carries the marker.
     if (!discussion.id) {
       return (
-        <Accordion elevation={0} className='github__discussion'>
+        <Accordion elevation={0} className='github__discussion skeleton-block'>
           <AccordionSummary expandIcon={<ExpandMoreIcon />}>
             <div className='github__discussion-title'>
               <Skeleton height={30} />

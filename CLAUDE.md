@@ -18,6 +18,7 @@ For graph context (related task dir, tags, sibling nano repos), see [ABOUT.md](A
   - `assets/` is `public, max-age=31536000, immutable`. A miss is 404 `no-store`.
   - Everything else is `public, max-age=0, must-revalidate` with `CDN-Cache-Control: max-age=300`. An extensionless path with no prerendered page gets the `404.html` app shell with 200, which is how account and block pages render. Any other miss is 404 `no-store`.
 - Only `/api` and `/data` compress per request and carry CORS. `/static` is `max-age=86400`.
+- **Content-ready:** pages render inside `.page-content-container`, and `src/core/content-ready.js` reports `page_content_ready` once that column shows no `.skeleton-block` for 1 second. Give a loading state `skeleton-block` only while its request is pending: without it the page reads ready too early, and on an empty, failed or collapsed state it holds the page at the 60-second cap. Charts get it through `ThemedChart`'s `showLoading`.
 
 ## Build / Run
 

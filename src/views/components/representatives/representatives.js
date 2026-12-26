@@ -284,6 +284,7 @@ export default class Representatives extends React.Component {
       <div className='representatives' style={{ height: table_height }}>
         <DataGrid
           slots={{ loadingOverlay: LinearProgress }}
+          slotProps={{ loadingOverlay: { className: 'skeleton-block' } }}
           disableColumnMenu={true}
           loading={representatives_is_loading}
           rowHeight={36}

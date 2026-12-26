@@ -1,4 +1,5 @@
 import React from 'react'
+import PropTypes from 'prop-types'
 import ImmutablePropTypes from 'react-immutable-proptypes'
 import Skeleton from '@mui/material/Skeleton'
 
@@ -90,8 +91,10 @@ const GithubEvent = (item, index) => {
 
 export default class GithubEvents extends React.Component {
   render() {
-    const { events } = this.props
+    const { events, is_pending } = this.props
     const items = events.map((i, idx) => GithubEvent(i, idx))
+    // Placeholders only while the read is in flight; a failed read leaves the
+    // list empty rather than holding content-ready at its cap.
     const skeletons = new Array(15).fill(undefined)
 
     return (
@@ -100,8 +103,9 @@ export default class GithubEvents extends React.Component {
         <div className='github__events'>
           {Boolean(items.size) && items}
           {!items.size &&
+            is_pending &&
             skeletons.map((i, idx) => (
-              <div className='github__event' key={idx}>
+              <div className='github__event skeleton-block' key={idx}>
                 <Skeleton animation='wave' width='100%' />
               </div>
             ))}
@@ -112,5 +116,6 @@ export default class GithubEvents extends React.Component {
 }
 
 GithubEvents.propTypes = {
-  events: ImmutablePropTypes.list
+  events: ImmutablePropTypes.list,
+  is_pending: PropTypes.bool
 }

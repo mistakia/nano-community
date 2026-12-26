@@ -31,9 +31,11 @@ export default class Post extends React.Component {
   render() {
     const { post } = this.props
 
+    // An id-less post is a placeholder: Posts and CommunityFeed pass them only
+    // while their list's read is pending, so it carries the content-ready marker.
     if (!post.id) {
       return (
-        <div className='post'>
+        <div className='post skeleton-block'>
           <div className='post__title'>
             <Skeleton height={30} width='100%' />
           </div>
