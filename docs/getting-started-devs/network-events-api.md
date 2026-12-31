@@ -203,9 +203,9 @@ Each type writes these fields to `evidence`. Times are Unix seconds unless the n
 - `root`: The root both blocks share.
 - `block_hash`: The block that forked the root.
 - `prior_block_hashes`: Blocks already seen on the root.
-- `account`: The account of the forking block.
+- `account`: The account of the forking block, or null for a legacy block other than an open block, which does not name it.
 - `previous`: The previous block named by the forking block.
-- `representative`: The representative named by the forking block.
+- `representative`: The representative named by the forking block, or null for a legacy send or receive block.
 - `is_epoch`: True when the forking block is an epoch block.
 - `block_source`: How the forking block was seen: 'published' by a peer, or 'requested' by hash from a peer to resolve the root of a voted block.
 - `peer_port`: The port of the peer that published or returned it.
